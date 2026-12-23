@@ -252,7 +252,13 @@ TEST(EpsDistribution, ChannelLossIsReroutedWithinTheMbsu)
   EXPECT_DOUBLE_EQ(one.channels[0].load_served_w, 0.0);
   EXPECT_EQ(one.mbsus[0].available_sources, 2);
   EXPECT_FALSE(one.mbsus[0].redundancy_lost);
-  EXPECT_TRUE(one.healthy);
+  // A component fault with full function: reported, but no load is affected.
+  EXPECT_TRUE(one.feeder_open);
+  EXPECT_FALSE(one.redundancy_lost);
+  EXPECT_FALSE(one.load_unserved);
+  EXPECT_FALSE(one.load_shed);
+  EXPECT_FALSE(one.healthy);
+  EXPECT_EQ(one.status_message, "MBSU channel feeder open");
 
   eps.set_channel_offline(1, true);
   const EpsState & two = eps.step(1.0, kShadow);
@@ -292,6 +298,21 @@ TEST(EpsDistribution, DdcuFaultDropsItsLoadsAndRejectsNewOnes)
   }
   EXPECT_FALSE(eps.request_load("on_faulted", 500.0, 1, 0).accepted);
   EXPECT_TRUE(eps.request_load("elsewhere", 500.0, 1).accepted);
+
+  // The trip stays reported after its loads are gone.
+  std::vector<std::string> on_ddcu_0;
+  for (const auto & l : s.loads) {
+    if (l.ddcu == 0) {
+      on_ddcu_0.push_back(l.id);
+    }
+  }
+  for (const auto & id : on_ddcu_0) {
+    eps.release_load(id);
+  }
+  const EpsState & unloaded = eps.step(1.0, kSun);
+  EXPECT_FALSE(unloaded.load_shed);
+  EXPECT_TRUE(unloaded.ddcu_fault);
+  EXPECT_FALSE(unloaded.healthy);
 
   eps.set_ddcu_fault(0, false);
   eps.release_load("elsewhere");

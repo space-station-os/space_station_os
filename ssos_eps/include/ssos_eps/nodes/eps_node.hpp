@@ -124,6 +124,7 @@ private:
   bool ddcu_overload_reported_{false};
   bool mbsu_unstable_reported_{false};
   bool redundancy_reported_{false};
+  bool feeder_open_reported_{false};
   bool array_degraded_reported_{false};
   bool battery_degraded_reported_{false};
 

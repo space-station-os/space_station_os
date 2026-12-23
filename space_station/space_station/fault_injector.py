@@ -119,7 +119,8 @@ FAULTS = [
     {
         "label": "Channel Loss (EPS)",
         "desc": "The feeder from power channel 0 to MBSU 0 opens. The MBSU "
-                "reroutes its demand onto channels 1 and 2, so no load is lost.",
+                "reroutes its demand onto channels 1 and 2, so no load is lost; "
+                "EPS reports the open feeder.",
         "target": "eps", "type": "mbsu_channel_loss", "params_json": '{"channel": 0}',
         "apply": [], "restore": [], "clear": "eps",
     },

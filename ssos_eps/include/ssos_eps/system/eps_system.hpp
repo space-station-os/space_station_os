@@ -76,10 +76,11 @@ struct EpsState
   bool bcdu_fault;             // at least one BCDU faulted
   bool oru_failed;             // at least one ORU failed
   bool oru_overheat;           // at least one ORU above its temperature limit
-  bool ddcu_fault;             // a DDCU with loads is tripped or off
+  bool ddcu_fault;             // a DDCU is tripped, or has loads and no primary power
   bool ddcu_overload;          // a DDCU's requested load exceeds its rating
   bool mbsu_unstable;          // an MBSU has no usable bus
   bool redundancy_lost;        // an MBSU is down to fewer than its redundant sources
+  bool feeder_open;            // a channel's feeder to its MBSU is open
   bool array_degraded;         // array output below beginning of life
   bool battery_degraded;       // battery state of health below the minimum
   bool healthy;                // none of the above
@@ -104,6 +105,9 @@ public:
   void set_parameters(const EpsParameters & params);
   const EpsParameters & parameters() const {return params_;}
   const EpsState & state() const {return state_;}
+
+  /// Channels whose feeder to their MBSU is open.
+  std::vector<int> open_feeders() const;
 
   int n_orus() const {return static_cast<int>(orus_.size());}
   int n_channels() const {return static_cast<int>(bcdus_.size());}

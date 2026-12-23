@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "diagnostic_msgs/msg/diagnostic_array.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "space_station_interfaces/msg/system_state.hpp"
@@ -21,6 +23,7 @@
 // -> NOMINAL once the fault's duration runs out.
 
 using namespace std::chrono_literals;
+using diagnostic_msgs::msg::DiagnosticArray;
 using lifecycle_msgs::msg::State;
 using space_station_interfaces::msg::FaultEvent;
 using space_station_interfaces::msg::SystemState;
@@ -59,6 +62,8 @@ protected:
       "/ssos/system_state", 10, [this](SystemState::SharedPtr m) {states_.push_back(m->state);});
     fault_sub_ = probe_->create_subscription<FaultEvent>(
       "/ssos/fault_event", 10, [this](FaultEvent::SharedPtr m) {faults_.push_back(*m);});
+    diag_sub_ = probe_->create_subscription<DiagnosticArray>(
+      "/ssos/eps/diagnostics", 10, [this](DiagnosticArray::SharedPtr m) {diag_ = *m;});
 
     executor_.add_node(manager_->get_node_base_interface());
     executor_.add_node(sim_->get_node_base_interface());
@@ -92,6 +97,34 @@ protected:
     }
   }
 
+  bool spin_until(const std::function<bool()> & done, std::chrono::milliseconds timeout)
+  {
+    const auto end = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < end && rclcpp::ok()) {
+      if (done()) {
+        return true;
+      }
+      spin_for(10ms);
+    }
+    return done();
+  }
+
+  // Latest value of a key in one of EPS's diagnostic statuses.
+  std::string diag_value(const std::string & status, const std::string & key) const
+  {
+    for (const auto & s : diag_.status) {
+      if (s.name != status) {
+        continue;
+      }
+      for (const auto & kv : s.values) {
+        if (kv.key == key) {
+          return kv.value;
+        }
+      }
+    }
+    return "<missing>";
+  }
+
   // True if the states appear in this order (not necessarily adjacent).
   bool saw_in_order(const std::vector<uint8_t> & expected) const
   {
@@ -120,6 +153,8 @@ protected:
   rclcpp::Node::SharedPtr probe_;
   rclcpp::Subscription<SystemState>::SharedPtr state_sub_;
   rclcpp::Subscription<FaultEvent>::SharedPtr fault_sub_;
+  rclcpp::Subscription<DiagnosticArray>::SharedPtr diag_sub_;
+  DiagnosticArray diag_;
   rclcpp::executors::SingleThreadedExecutor executor_;
   std::vector<uint8_t> states_;
   std::vector<FaultEvent> faults_;
@@ -164,4 +199,63 @@ TEST_F(EpsScenarioTest, LoadSpikeShedsLoadsAndRecovers)
   EXPECT_EQ(manager_->get_current_state(), SystemState::NOMINAL);
   EXPECT_TRUE(saw_in_order({SystemState::DEGRADED, SystemState::RECOVERY,
       SystemState::NOMINAL}));
+}
+
+TEST_F(EpsScenarioTest, ChannelLossStaysReportedUntilTheFeederCloses)
+{
+  start("e2e_channel_loss.yaml");
+  ASSERT_TRUE(spin_until([this] {
+      return manager_->get_current_state() == SystemState::NOMINAL;
+    }, 1900ms));
+
+  // One channel out: every load is still supplied, but the open feeder is
+  // reported by EPS itself and the station is DEGRADED.
+  ASSERT_TRUE(spin_until([this] {
+      return manager_->get_current_state() == SystemState::DEGRADED;
+    }, 5s));
+  ASSERT_TRUE(spin_until([this] {
+      return diag_value("eps", "active_faults") == "mbsu_feeder_open";
+    }, 1s));
+  EXPECT_EQ(diag_value("eps", "loads_fully_supplied"), "true");
+  EXPECT_EQ(diag_value("eps/mbsu", "open_feeders"), "0");
+  EXPECT_TRUE(spin_until([this] {
+      return saw_fault("mbsu_feeder_open", "A channel's feeder");
+    }, 1s));
+  EXPECT_FALSE(saw_fault("mbsu_redundancy_lost", ""));
+  EXPECT_FALSE(eps_->last_state().healthy);
+
+  // It outlasts the 1 s recovery hold without being cleared.
+  states_.clear();
+  spin_for(2000ms);
+  ASSERT_FALSE(eps_->last_state().redundancy_lost);
+  EXPECT_EQ(manager_->get_current_state(), SystemState::DEGRADED);
+  EXPECT_FALSE(saw_in_order({SystemState::RECOVERY}));
+
+  // Second channel out: redundancy loss is reported as its own condition.
+  ASSERT_TRUE(spin_until([this] {
+      return diag_value("eps", "active_faults") == "mbsu_redundancy_lost,mbsu_feeder_open";
+    }, 5s));
+  EXPECT_EQ(diag_value("eps", "loads_fully_supplied"), "true");
+  EXPECT_EQ(diag_value("eps/mbsu", "open_feeders"), "0,1");
+  EXPECT_TRUE(spin_until([this] {
+      return saw_fault("mbsu_redundancy_lost", "An MBSU is running");
+    }, 1s));
+
+  // Redundancy is back, but channel 0 is still out: no recovery yet.
+  ASSERT_TRUE(spin_until([this] {
+      return diag_value("eps", "active_faults") == "mbsu_feeder_open";
+    }, 5s));
+  spin_for(1500ms);
+  EXPECT_TRUE(eps_->last_state().feeder_open);
+  EXPECT_EQ(manager_->get_current_state(), SystemState::DEGRADED);
+  EXPECT_FALSE(saw_in_order({SystemState::RECOVERY}));
+  EXPECT_FALSE(saw_fault("load_unserved", ""));
+
+  // Only closing the last feeder lets the station recover.
+  EXPECT_TRUE(spin_until([this] {
+      return saw_in_order({SystemState::RECOVERY, SystemState::NOMINAL});
+    }, 8s));
+  EXPECT_EQ(manager_->get_current_state(), SystemState::NOMINAL);
+  EXPECT_FALSE(eps_->last_state().feeder_open);
+  EXPECT_EQ(diag_value("eps", "active_faults"), "none");
 }
