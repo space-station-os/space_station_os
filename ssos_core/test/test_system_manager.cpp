@@ -187,6 +187,17 @@ protected:
     return false;
   }
 
+  // What ssos_sim publishes when it commands a fault.
+  void command_fault(const std::string & subsystem, const std::string & prefix)
+  {
+    FaultEvent ev;
+    ev.subsystem_name = subsystem;
+    ev.fault_type = "mbsu_channel_loss";
+    ev.severity = FaultEvent::SEVERITY_CRITICAL;
+    ev.description = prefix + ": drill (params: {}, duration: 60 s)";
+    fault_pub_->publish(ev);
+  }
+
   void inject_fault(uint8_t severity = FaultEvent::SEVERITY_CRITICAL)
   {
     FaultEvent ev;
@@ -256,6 +267,40 @@ TEST_F(SystemManagerRecoveryTest, ClearFaultsCommandIsNotAFault)
   heartbeats_for(300ms, true);
   EXPECT_EQ(manager_->get_current_state(), SystemState::NOMINAL);
   EXPECT_FALSE(saw(SystemState::DEGRADED));
+}
+
+TEST_F(SystemManagerRecoveryTest, InjectionCommandAloneDoesNotDegradeEps)
+{
+  ASSERT_TRUE(heartbeats_until(SystemState::NOMINAL, 5s));
+  states_.clear();
+  command_fault("eps", "Injected fault");
+  command_fault("eps", "Scheduled fault");
+  heartbeats_for(300ms, true);
+  EXPECT_EQ(manager_->get_current_state(), SystemState::NOMINAL);
+  EXPECT_FALSE(saw(SystemState::DEGRADED));
+
+  // What EPS reports itself still counts.
+  EXPECT_TRUE(heartbeats_until(SystemState::DEGRADED, 2s, false));
+}
+
+// ECLSS nodes do not detect every injected fault themselves, so for them the
+// command still raises the fault.
+TEST_F(SystemManagerRecoveryTest, InjectionCommandStillDegradesEclss)
+{
+  ASSERT_TRUE(register_subsystem("ogs", "/ssos/ogs/heartbeat"));
+  auto ogs_pub = client_->create_publisher<SubsystemHeartbeat>("/ssos/ogs/heartbeat", 10);
+  SubsystemHeartbeat hb;
+  hb.subsystem_name = "ogs";
+  hb.lifecycle_state = SubsystemHeartbeat::LIFECYCLE_ACTIVE;
+  hb.healthy = true;
+  auto ogs_timer = client_->create_wall_timer(50ms, [&] {ogs_pub->publish(hb);});
+  ASSERT_TRUE(heartbeats_until(SystemState::NOMINAL, 5s));
+
+  states_.clear();
+  command_fault("ogs", "Injected fault");
+  EXPECT_TRUE(heartbeats_until(SystemState::DEGRADED, 2s));
+  EXPECT_TRUE(heartbeats_until(SystemState::NOMINAL, 5s));
+  EXPECT_TRUE(saw(SystemState::RECOVERY));
 }
 
 TEST_F(SystemManagerRecoveryTest, SafeStaysLatched)

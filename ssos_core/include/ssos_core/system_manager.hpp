@@ -3,6 +3,7 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -82,6 +83,9 @@ private:
   double heartbeat_timeout_s_{5.0};
   double eval_period_s_{1.0};
   double recovery_hold_s_{10.0};  // healthy time before a fault clears (< 0 disables)
+  // Subsystems that detect and report their own faults: the simulation's
+  // injection commands for them say nothing about their health.
+  std::set<std::string> self_reporting_;
 
   // Callbacks
   void on_fault_event(const FaultEvent::SharedPtr msg);
