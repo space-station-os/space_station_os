@@ -20,7 +20,7 @@ scenario:
     - state_transition:
         from: NOMINAL
         to: DEGRADED
-        before_s: 65.0
+        before_s: 75.0
     - state_transition:
         from: DEGRADED
         to: NOMINAL

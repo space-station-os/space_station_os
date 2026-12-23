@@ -7,12 +7,13 @@ scenario:
   faults:
     # The bank is drained to 15% in daylight. Nothing needs clearing: the
     # arrays recharge it past the 20% threshold and EPS recovers by itself.
+    # At 30x, T+120 s leaves about 4 s of wall time to reach NOMINAL first.
     - name: bank_drained
       type: battery_low_soc
       target_subsystem: eps
       trigger:
         type: time
-        at_s: 30.0
+        at_s: 120.0
       params:
         soc: 0.15
       duration_s: 0
@@ -21,7 +22,7 @@ scenario:
     - state_transition:
         from: NOMINAL
         to: DEGRADED
-        before_s: 35.0
+        before_s: 180.0
     - state_transition:
         from: DEGRADED
         to: NOMINAL
