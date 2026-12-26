@@ -163,18 +163,23 @@ void SystemManager::on_heartbeat(
     return;
   }
 
-  const bool was_healthy = it->second.reported_healthy;
-  it->second.last_heartbeat = *msg;
-  it->second.last_heard = this->now();
-  it->second.reported_healthy = msg->healthy;
-  if (msg->healthy && !was_healthy) {
-    it->second.healthy_since = it->second.last_heard;
-  }
+  auto & record = it->second;
+  const auto now = this->now();
+  // A timeout can fall entirely between evaluations.
+  const bool timed_out = (now - record.last_heard).seconds() > heartbeat_timeout_s_;
+  record.last_heard = now;
+  record.last_heartbeat = *msg;
+  record.reported_healthy = msg->healthy;
 
-  if (it->second.has_active_fault) {
-    it->second.last_heartbeat.healthy = false;
-    it->second.last_heartbeat.status_message =
-      "Fault active: " + it->second.active_fault_desc;
+  if (record.has_active_fault) {
+    const bool eligible = record.reported_healthy &&
+      msg->lifecycle_state == SubsystemHeartbeat::LIFECYCLE_ACTIVE;
+    if (eligible && (!record.recovery_hold_active || timed_out)) {
+      record.healthy_since = now;
+    }
+    record.recovery_hold_active = eligible;
+    record.last_heartbeat.healthy = false;
+    record.last_heartbeat.status_message = "Fault active: " + record.active_fault_desc;
   }
 
   run_evaluation();
@@ -217,7 +222,7 @@ void SystemManager::on_fault_event(const FaultEvent::SharedPtr msg)
   subsystems_[msg->subsystem_name].active_fault_desc = msg->fault_type;
   // Recovery needs a fresh healthy streak after the latest fault.
   subsystems_[msg->subsystem_name].fault_time = this->now();
-  subsystems_[msg->subsystem_name].healthy_since = this->now();
+  subsystems_[msg->subsystem_name].recovery_hold_active = false;
   // Emergency faults go straight to SAFE
   if (msg->severity == FaultEvent::SEVERITY_EMERGENCY) {
     publish_state(SystemState::SAFE,
@@ -277,22 +282,22 @@ std::vector<std::string> SystemManager::clear_recovered_faults()
   }
   const auto now = this->now();
   for (auto & [name, record] : subsystems_) {
-    if (!record.has_active_fault || !record.reported_healthy) {
+    if (!record.has_active_fault || !record.recovery_hold_active) {
       continue;
     }
-    const bool active =
-      record.last_heartbeat.lifecycle_state == SubsystemHeartbeat::LIFECYCLE_ACTIVE;
-    const bool timed_out = (now - record.last_heard).seconds() > heartbeat_timeout_s_;
+    if ((now - record.last_heard).seconds() > heartbeat_timeout_s_) {
+      record.recovery_hold_active = false;
+      continue;
+    }
     const double healthy_for = (now - record.healthy_since).seconds();
     const double since_fault = (now - record.fault_time).seconds();
-    if (!active || timed_out || healthy_for < recovery_hold_s_ ||
-      since_fault < recovery_hold_s_)
-    {
+    if (healthy_for < recovery_hold_s_ || since_fault < recovery_hold_s_) {
       continue;
     }
     RCLCPP_INFO(get_logger(), "Subsystem '%s' healthy for %.1fs; clearing fault '%s'",
       name.c_str(), healthy_for, record.active_fault_desc.c_str());
     record.has_active_fault = false;
+    record.recovery_hold_active = false;
     record.last_heartbeat.healthy = true;
     record.last_heartbeat.status_message = "recovered from " + record.active_fault_desc;
     record.active_fault_desc.clear();

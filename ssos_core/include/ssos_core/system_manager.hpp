@@ -39,7 +39,8 @@ struct SubsystemRecord
   rclcpp::Time last_heard;
   bool registered{false};
   bool reported_healthy{false};   // health as the subsystem itself reports it
-  rclcpp::Time healthy_since;      // start of the current healthy streak
+  bool recovery_hold_active{false};
+  rclcpp::Time healthy_since;      // first healthy ACTIVE receipt of the current hold
   rclcpp::Time fault_time;         // when the active fault was raised
 };
 
