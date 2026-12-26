@@ -51,6 +51,7 @@ add_executable(demo1b_crisis_mainengine src/demo1b_crisis_mainengine.cpp)
 add_executable(demo1c_small_incident src/demo1c_small_incident.cpp)
 add_executable(torque_collector src/torque_collector.cpp)
 add_executable(physics_motion src/physics_motion.cpp)
+include(cmake/GenerateCmg.cmake)
 add_executable(physics_sensor src/physics_sensor.cpp)
 add_executable(orbit_dynamics src/orbit_dynamics.cpp)
 add_executable(sense_estimate src/sense_estimate.cpp)
@@ -201,21 +202,6 @@ if(BUILD_TESTING)
       urdf::urdf
     )
   endif()
-endif()
-
-
-
-set(CONFIG_PATH "${CMAKE_CURRENT_SOURCE_DIR}/config/config.json")
-set(OUTPUT_PATH "${CMAKE_CURRENT_SOURCE_DIR}/src")
-
-execute_process(
-  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/jacob_cmgs_casadi.py ${CONFIG_PATH} ${OUTPUT_PATH}
-  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-  RESULT_VARIABLE result
-)
-
-if(NOT result EQUAL 0)
-  message(FATAL_ERROR "Matrix Code generation failed")
 endif()
 
 # --------------------------------------------------------------------------

@@ -193,6 +193,17 @@ void EpsSystem::set_channel_offline(int channel, bool offline)
   }
 }
 
+std::vector<int> EpsSystem::open_feeders() const
+{
+  std::vector<int> open;
+  for (std::size_t c = 0; c < channel_offline_.size(); ++c) {
+    if (channel_offline_[c] && params_.channel_mbsu[c] >= 0) {
+      open.push_back(static_cast<int>(c));
+    }
+  }
+  return open;
+}
+
 int EpsSystem::mbsu_of_ddcu(int d) const
 {
   return d >= 0 && d < n_ddcu() ? params_.ddcu_mbsu[static_cast<std::size_t>(d)] : -1;
@@ -526,8 +537,8 @@ void EpsSystem::summarise()
   for (const auto & d : state_.ddcus) {
     state_.distribution_loss_w += d.heat_w;
     const bool has_load = d.requested_w > kPowerEpsilonW;
-    state_.ddcu_fault = state_.ddcu_fault || (has_load &&
-      (d.mode == ddcu::DdcuMode::TRIPPED || d.mode == ddcu::DdcuMode::OFF));
+    state_.ddcu_fault = state_.ddcu_fault || d.mode == ddcu::DdcuMode::TRIPPED ||
+      (has_load && d.mode == ddcu::DdcuMode::OFF);
     state_.ddcu_overload = state_.ddcu_overload || d.mode == ddcu::DdcuMode::OVERLOAD;
   }
   state_.mbsu_unstable = false;
@@ -536,6 +547,7 @@ void EpsSystem::summarise()
     state_.mbsu_unstable = state_.mbsu_unstable || m.unstable;
     state_.redundancy_lost = state_.redundancy_lost || (!m.unstable && m.redundancy_lost);
   }
+  state_.feeder_open = !open_feeders().empty();
 
   state_.battery_charge_w = 0.0;
   state_.battery_discharge_w = 0.0;
@@ -573,7 +585,8 @@ void EpsSystem::summarise()
   state_.healthy = !state_.low_soc && !state_.load_unserved && !state_.load_shed &&
     !state_.bcdu_fault && !state_.oru_failed && !state_.oru_overheat &&
     !state_.ddcu_fault && !state_.ddcu_overload && !state_.mbsu_unstable &&
-    !state_.redundancy_lost && !state_.array_degraded && !state_.battery_degraded;
+    !state_.redundancy_lost && !state_.feeder_open && !state_.array_degraded &&
+    !state_.battery_degraded;
 
   if (state_.load_shed) {
     state_.status_message = std::to_string(state_.shed_loads) + " load(s) shed";
@@ -595,6 +608,8 @@ void EpsSystem::summarise()
     state_.status_message = "battery ORU failed";
   } else if (state_.redundancy_lost) {
     state_.status_message = "MBSU source redundancy lost";
+  } else if (state_.feeder_open) {
+    state_.status_message = "MBSU channel feeder open";
   } else if (state_.battery_degraded) {
     state_.status_message = "battery state of health degraded";
   } else if (state_.array_degraded) {

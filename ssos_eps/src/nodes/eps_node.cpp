@@ -21,6 +21,30 @@ namespace nodes
 namespace
 {
 constexpr double kMaxStepS = 600.0;
+
+// Every condition currently holding, by the fault_type publish_faults() sends.
+std::string active_faults(const system::EpsState & s)
+{
+  std::string out;
+  auto add = [&out](bool active, const char * type) {
+      if (active) {
+        out += (out.empty() ? "" : ",") + std::string(type);
+      }
+    };
+  add(s.low_soc, "low_battery_soc");
+  add(s.load_unserved, "load_unserved");
+  add(s.bcdu_fault, "bcdu_fault");
+  add(s.oru_failed, "battery_oru_failed");
+  add(s.oru_overheat, "battery_oru_overtemp");
+  add(s.ddcu_fault, "ddcu_fault");
+  add(s.ddcu_overload, "ddcu_overload");
+  add(s.mbsu_unstable, "mbsu_bus_unstable");
+  add(s.redundancy_lost, "mbsu_redundancy_lost");
+  add(s.feeder_open, "mbsu_feeder_open");
+  add(s.array_degraded, "solar_array_degraded");
+  add(s.battery_degraded, "battery_degraded");
+  return out.empty() ? "none" : out;
+}
 }  // namespace
 
 EpsNode::EpsNode(const rclcpp::NodeOptions & options)
@@ -112,6 +136,7 @@ CallbackReturn EpsNode::on_configure(const rclcpp_lifecycle::State &)
   ddcu_overload_reported_ = false;
   mbsu_unstable_reported_ = false;
   redundancy_reported_ = false;
+  feeder_open_reported_ = false;
   array_degraded_reported_ = false;
   battery_degraded_reported_ = false;
   params_dirty_ = false;
@@ -476,6 +501,9 @@ void EpsNode::publish_telemetry(const rclcpp::Time & now)
   EpsDiagnostics::add_value(eps, "load_served_w", s.load_served_w, 1);
   EpsDiagnostics::add_value(eps, "unserved_load_w", s.unserved_load_w, 1);
   EpsDiagnostics::add_value(eps, "shed_loads", std::to_string(s.shed_loads));
+  EpsDiagnostics::add_value(eps, "loads_fully_supplied",
+                            s.load_unserved || s.load_shed ? "false" : "true");
+  EpsDiagnostics::add_value(eps, "active_faults", active_faults(s));
   EpsDiagnostics::add_value(eps, "distribution_loss_w", s.distribution_loss_w, 1);
   EpsDiagnostics::add_value(eps, "power_balance_w", s.power_balance_w, 1);
   EpsDiagnostics::add_value(eps, "battery_power_w", s.battery_power_w, 1);
@@ -562,10 +590,18 @@ void EpsNode::publish_telemetry(const rclcpp::Time & now)
     mbsu_unstable += st.unstable ? 1 : 0;
     mbsu_single_source += !st.unstable && st.redundancy_lost ? 1 : 0;
   }
+  const auto open_feeders = eps_->open_feeders();
+  std::string open_list;
+  for (int c : open_feeders) {
+    open_list += (open_list.empty() ? "" : ",") + std::to_string(c);
+  }
+  EpsDiagnostics::add_value(mbsu, "open_feeders", open_list.empty() ? "none" : open_list);
   mbsu.level = mbsu_unstable > 0 ? DiagnosticStatus::ERROR :
-    mbsu_single_source > 0 ? DiagnosticStatus::WARN : DiagnosticStatus::OK;
+    mbsu_single_source > 0 || !open_feeders.empty() ? DiagnosticStatus::WARN :
+    DiagnosticStatus::OK;
   mbsu.message = mbsu_unstable > 0 ? std::to_string(mbsu_unstable) + " MBSU(s) unstable" :
     mbsu_single_source > 0 ? std::to_string(mbsu_single_source) + " MBSU(s) on one source" :
+    !open_feeders.empty() ? std::to_string(open_feeders.size()) + " channel feeder(s) open" :
     "nominal";
   diag.status.push_back(mbsu);
 
@@ -664,7 +700,7 @@ void EpsNode::publish_faults(const rclcpp::Time & now)
        "A battery ORU is above its temperature limit",
        {"/ssos/eps/diagnostics"});
   edge(s.ddcu_fault, ddcu_fault_reported_, "ddcu_fault", FaultEvent::SEVERITY_CRITICAL,
-       "A DDCU carrying loads is tripped or without primary power",
+       "A DDCU is tripped, or carries loads without primary power",
        {"/ssos/eps/diagnostics"});
   edge(s.ddcu_overload, ddcu_overload_reported_, "ddcu_overload", FaultEvent::SEVERITY_WARNING,
        "Requested load on a DDCU exceeds its rating",
@@ -676,6 +712,10 @@ void EpsNode::publish_faults(const rclcpp::Time & now)
   edge(s.redundancy_lost, redundancy_reported_, "mbsu_redundancy_lost",
        FaultEvent::SEVERITY_WARNING,
        "An MBSU is running on a single source channel",
+       {"/ssos/eps/diagnostics"});
+  edge(s.feeder_open, feeder_open_reported_, "mbsu_feeder_open",
+       FaultEvent::SEVERITY_WARNING,
+       "A channel's feeder to its MBSU is open; its load is rerouted",
        {"/ssos/eps/diagnostics"});
   edge(s.array_degraded, array_degraded_reported_, "solar_array_degraded",
        FaultEvent::SEVERITY_WARNING,

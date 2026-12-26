@@ -5,3 +5,7 @@ system_manager:
     # A faulted subsystem that reports healthy for this long has its fault
     # cleared (DEGRADED -> RECOVERY -> NOMINAL). Negative disables auto-clear.
     recovery_hold_s: 10.0
+    # Subsystems that detect and report their own faults. A fault the
+    # simulation commands on them does not count until they report its effect;
+    # for any other subsystem the command itself raises the fault.
+    self_reporting_subsystems: ["eps"]

@@ -1,0 +1,27 @@
+scenario:
+  name: e2e_channel_loss
+  duration_s: 1200
+  sim_rate_hz: 20
+  time_scale: 20.0
+
+  faults:
+    # Channel 0 is out for 8 s of wall time, well past the test's 1 s recovery
+    # hold. Channel 1 drops out in the middle and comes back first.
+    - name: channel_0_feeder_open
+      type: mbsu_channel_loss
+      target_subsystem: eps
+      trigger:
+        type: time
+        at_s: 40.0
+      params:
+        channel: 0
+      duration_s: 160
+    - name: channel_1_feeder_open
+      type: mbsu_channel_loss
+      target_subsystem: eps
+      trigger:
+        type: time
+        at_s: 100.0
+      params:
+        channel: 1
+      duration_s: 40

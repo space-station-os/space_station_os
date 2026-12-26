@@ -6,6 +6,17 @@
 namespace ssos_core
 {
 
+namespace
+{
+// ssos_sim commands and detected faults share /ssos/fault_event; the commands
+// are recognised by the description the simulation controller gives them.
+bool is_injection_command(const FaultEvent & msg)
+{
+  return msg.description.rfind("Injected fault:", 0) == 0 ||
+         msg.description.rfind("Scheduled fault:", 0) == 0;
+}
+}  // namespace
+
 using namespace std::chrono_literals;
 using std::placeholders::_1;
 using std::placeholders::_2;
@@ -17,6 +28,7 @@ SystemManager::SystemManager(const rclcpp::NodeOptions & options)
   this->declare_parameter("heartbeat_timeout_s", 5.0);
   this->declare_parameter("eval_period_s", 1.0);
   this->declare_parameter("recovery_hold_s", 10.0);
+  this->declare_parameter("self_reporting_subsystems", std::vector<std::string>{"eps"});
 
   RCLCPP_INFO(get_logger(), "SystemManager created (unconfigured)");
 }
@@ -29,6 +41,9 @@ CallbackReturn SystemManager::on_configure(const rclcpp_lifecycle::State &)
   heartbeat_timeout_s_ = this->get_parameter("heartbeat_timeout_s").as_double();
   eval_period_s_ = this->get_parameter("eval_period_s").as_double();
   recovery_hold_s_ = this->get_parameter("recovery_hold_s").as_double();
+  const auto self_reporting =
+    this->get_parameter("self_reporting_subsystems").as_string_array();
+  self_reporting_ = {self_reporting.begin(), self_reporting.end()};
 
   // Create state publisher (lifecycle-managed — only publishes when active)
   state_pub_ = this->create_publisher<SystemState>("/ssos/system_state", 10);
@@ -178,6 +193,13 @@ void SystemManager::on_fault_event(const FaultEvent::SharedPtr msg)
     RCLCPP_WARN(get_logger(),
       "Fault event from unregistered subsystem '%s' — ignoring",
       msg->subsystem_name.c_str());
+    return;
+  }
+
+  if (is_injection_command(*msg) && self_reporting_.count(msg->subsystem_name) > 0) {
+    RCLCPP_INFO(get_logger(),
+      "Fault '%s' commanded on '%s'; waiting for the subsystem to report its effect",
+      msg->fault_type.c_str(), msg->subsystem_name.c_str());
     return;
   }
 

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "L_p_func.cpp"
+#include <ssos_cmg/L_p_func.cpp>
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "space_station_gnc/action/unloading.hpp"
 #include "space_station_gnc/thruster_matrix.hpp"
