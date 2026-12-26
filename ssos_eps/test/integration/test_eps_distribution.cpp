@@ -252,7 +252,13 @@ TEST(EpsDistribution, ChannelLossIsReroutedWithinTheMbsu)
   EXPECT_DOUBLE_EQ(one.channels[0].load_served_w, 0.0);
   EXPECT_EQ(one.mbsus[0].available_sources, 2);
   EXPECT_FALSE(one.mbsus[0].redundancy_lost);
-  EXPECT_TRUE(one.healthy);
+  // A component fault with full function: reported, but no load is affected.
+  EXPECT_TRUE(one.feeder_open);
+  EXPECT_FALSE(one.redundancy_lost);
+  EXPECT_FALSE(one.load_unserved);
+  EXPECT_FALSE(one.load_shed);
+  EXPECT_FALSE(one.healthy);
+  EXPECT_EQ(one.status_message, "MBSU channel feeder open");
 
   eps.set_channel_offline(1, true);
   const EpsState & two = eps.step(1.0, kShadow);
@@ -293,6 +299,21 @@ TEST(EpsDistribution, DdcuFaultDropsItsLoadsAndRejectsNewOnes)
   EXPECT_FALSE(eps.request_load("on_faulted", 500.0, 1, 0).accepted);
   EXPECT_TRUE(eps.request_load("elsewhere", 500.0, 1).accepted);
 
+  // The trip stays reported after its loads are gone.
+  std::vector<std::string> on_ddcu_0;
+  for (const auto & l : s.loads) {
+    if (l.ddcu == 0) {
+      on_ddcu_0.push_back(l.id);
+    }
+  }
+  for (const auto & id : on_ddcu_0) {
+    eps.release_load(id);
+  }
+  const EpsState & unloaded = eps.step(1.0, kSun);
+  EXPECT_FALSE(unloaded.load_shed);
+  EXPECT_TRUE(unloaded.ddcu_fault);
+  EXPECT_FALSE(unloaded.healthy);
+
   eps.set_ddcu_fault(0, false);
   eps.release_load("elsewhere");
   EXPECT_TRUE(eps.step(1.0, kSun).healthy);
@@ -323,4 +344,41 @@ TEST(EpsDistribution, DistributionEnergyIsConservedOverAnOrbit)
     EXPECT_NEAR(ddcu_in, s.primary_load_w, 1.0e-3);
     EXPECT_NEAR(s.primary_load_w, s.load_served_w + s.distribution_loss_w, 1.0e-3);
   }
+}
+
+TEST(EpsDistribution, DegradationFlagsMakeEpsUnhealthy)
+{
+  EpsParameters p = zero_beta();
+  EpsSystem eps(p);
+  ASSERT_TRUE(eps.step(1.0, kSun).healthy);
+
+  p.solar.array.degradation_factor = 0.5;
+  eps.set_parameters(p);
+  const EpsState & arr = eps.step(1.0, kSun);
+  EXPECT_TRUE(arr.array_degraded);
+  EXPECT_FALSE(arr.healthy);
+  EXPECT_EQ(arr.status_message, "solar array output degraded");
+
+  p.solar.array.degradation_factor = 1.0;
+  p.battery.state_of_health = 0.6;
+  eps.set_parameters(p);
+  const EpsState & bat = eps.step(1.0, kSun);
+  EXPECT_FALSE(bat.array_degraded);
+  EXPECT_TRUE(bat.battery_degraded);
+  EXPECT_EQ(bat.status_message, "battery state of health degraded");
+
+  p.battery.state_of_health = 1.0;
+  eps.set_parameters(p);
+  EXPECT_TRUE(eps.step(1.0, kSun).healthy);
+}
+
+TEST(EpsDistribution, SetBatterySocKeepsFailedOrus)
+{
+  EpsSystem eps(zero_beta());
+  eps.set_oru_failed(3, true);
+  eps.set_battery_soc(0.15);
+  const EpsState & s = eps.state();
+  EXPECT_NEAR(s.battery_soc, 0.15, 1.0e-12);
+  EXPECT_TRUE(s.low_soc);
+  EXPECT_EQ(s.orus[3].health, battery::BatteryHealth::FAILED);
 }
