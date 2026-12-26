@@ -85,3 +85,8 @@ class MeterBar(QWidget):
         if color_key:
             self._track.set_color(color_key)
         self._track.set_fraction(fraction)
+
+    def set_unavailable(self, text="—"):
+        """Empty the bar and show text instead of a reading."""
+        self._value.setText(text)
+        self._track.set_fraction(0.0)

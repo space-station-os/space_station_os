@@ -141,6 +141,12 @@ class MainWindow(QMainWindow):
         self._build_ui()
         theme.apply_theme(QApplication.instance())
 
+        # EPS health also changes when heartbeats stop, so poll it.
+        self._eps_health_timer = QTimer(self)
+        self._eps_health_timer.timeout.connect(self._refresh_eps_status)
+        self._eps_health_timer.start(1000)
+        self._refresh_eps_status()
+
         # ---- Global mission-control telemetry (shell-level subscriptions) ----
         self._init_global_subs()
 
@@ -459,10 +465,17 @@ class MainWindow(QMainWindow):
     def _apply_system_state(self, state, degraded):
         self.status_bar.set_state(state)
         degraded_up = {d.upper() for d in degraded}
-        for name in ["ECLSS", "GNC", "EPS", "Thermal", "Comms"]:
+        for name in ["ECLSS", "GNC", "Thermal", "Comms"]:
             self.roster.set_status(
                 name, "degraded" if name.upper() in degraded_up else "nominal")
+        # The system state cannot tell FAULT from DEGRADED or a missing
+        # heartbeat from a healthy one; EPS has its own classification.
+        self._refresh_eps_status()
         self.overview_panel.set_state(state, degraded)
+
+    def _refresh_eps_status(self):
+        """Sidebar EPS row, from the EPS panel's shared classification."""
+        self.roster.set_status("EPS", self.eps_panel.roster_status())
 
     def _on_fault_event(self, msg):
         sev = _SEVERITY_NAMES.get(int(msg.severity), "warning")
@@ -504,8 +517,7 @@ class MainWindow(QMainWindow):
             else:
                 self.roster.set_status("Thermal", "nominal")
         elif name == "eps":
-            # NOMINAL / DEGRADED / FAULT from the EPS panel's classification.
-            self.roster.set_status("EPS", self.eps_panel.roster_status())
+            self._refresh_eps_status()
         else:
             self.roster.set_status(row, "nominal" if healthy else "fault")
 

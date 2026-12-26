@@ -11,7 +11,8 @@ widgets. Driven by:
     /ssos/eps/diagnostics         diagnostic_msgs/DiagnosticArray (status "eps")
 plus set_state(state, degraded) called by the shell from /ssos/system_state,
 set_lifecycle() on each heartbeat, and an EPS health source (the EPS panel's
-health()) polled on refresh.
+health()) polled on refresh. The EPS row follows that source only, never the
+generic system state.
 """
 
 from PyQt5.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame, QSizePolicy
@@ -26,7 +27,10 @@ except Exception:
     _HAVE_DIAG = False
 
 from space_station import theme
-from space_station.eps import HEALTH_COLORS, level_int, roster_status
+from space_station.eps import (
+    HEALTH_COLORS, balance_metric, roster_status, soc_metric, sunlight_footer
+)
+from space_station.freshness import Freshness, show_metric, to_float
 from space_station.widgets import MetricCard, SpecRow, SubsystemRoster, page_header
 
 # Pa <-> torr / units
@@ -45,8 +49,10 @@ class OverviewWidget(QWidget):
         self._o2_gen = None
         self._cabin_pa = _DEFAULT_TOTAL_PA
         self._eps = {}
-        self._eps_level = 0
+        self._rx = Freshness()
         self._eps_health_source = None
+        self._degraded = []
+        self._has_state = False
 
         self._build_ui()
         self._init_ros()
@@ -210,7 +216,7 @@ class OverviewWidget(QWidget):
         for status in msg.status:
             if status.name == "eps":
                 self._eps = {kv.key: kv.value for kv in status.values}
-                self._eps_level = level_int(status.level)
+                self._rx.mark("eps")
 
     # ---- shell hook ----
     def set_state(self, state, degraded):
@@ -220,14 +226,13 @@ class OverviewWidget(QWidget):
             "SAFE": "red", "INIT": "txt3",
         }.get(state, "txt3")
         self.state_value.setStyleSheet(f"color: {theme.color(color)};")
-        if degraded:
-            self.degraded_label.setText("DEGRADED: " + ", ".join(degraded))
-        else:
-            self.degraded_label.setText("ALL SUBSYSTEMS NOMINAL")
+        self._degraded = list(degraded)
+        self._has_state = True
         degraded_up = {d.upper() for d in degraded}
-        for name in ["ECLSS", "GNC", "EPS", "Thermal", "Comms"]:
+        for name in ["ECLSS", "GNC", "Thermal", "Comms"]:
             self.roster.set_status(
                 name, "degraded" if name.upper() in degraded_up else "nominal")
+        self._refresh_eps_health()
 
     # ---- refresh ----
     def _refresh(self):
@@ -258,44 +263,46 @@ class OverviewWidget(QWidget):
         self._refresh_eps()
 
     def _refresh_eps(self):
-        def num(key):
-            try:
-                return float(self._eps[key])
-            except (KeyError, TypeError, ValueError):
-                return None
+        e = self._eps
+        served = to_float(e.get("load_served_w"))
 
-        gen = num("generation_w")
-        load = num("load_demand_w")
-        served = num("load_served_w")
-        soc = num("battery_soc")
-        balance = num("power_balance_w")
-        if gen is not None:
-            eclipse = self._eps.get("in_eclipse") == "true"
-            self.card_eps_gen.set_value(f"{gen / 1000.0:.1f}")
-            self.card_eps_gen.set_footer("ECLIPSE" if eclipse else "SUNLIT",
-                                         "muted" if eclipse else "green")
-        if load is not None and served is not None:
+        def supply(load):
+            text = f"{load / 1000.0:.1f}"
+            if served is None:
+                return text, "SUPPLY UNKNOWN", "muted"
             short = load - served
-            self.card_eps_load.set_value(f"{load / 1000.0:.1f}")
-            self.card_eps_load.set_footer(
-                f"{short / 1000.0:.1f} KW SHORT" if short > 1.0 else "FULLY SUPPLIED",
-                "red" if short > 1.0 else "green")
-        if soc is not None:
-            pct = soc * 100.0
-            self.card_eps_soc.set_value(f"{pct:.1f}")
-            self.card_eps_soc.set_footer("LOW" if pct < 20.0 else "NOMINAL",
-                                         "red" if pct < 20.0 else "green")
-        if balance is not None:
-            self.card_eps_balance.set_value(f"{balance / 1000.0:+.1f}")
-            self.card_eps_balance.set_footer("SURPLUS" if balance >= 0 else "DEFICIT",
-                                             "green" if balance >= 0 else "amber")
+            return (text, f"{short / 1000.0:.1f} KW SHORT" if short > 1.0 else "FULLY SUPPLIED",
+                    "red" if short > 1.0 else "green")
 
-        if self._eps_health_source is not None:
-            word, message, lifecycle = self._eps_health_source()
-            color = HEALTH_COLORS.get(word, "txt3")
-            footer = {"green": "green", "amber": "amber", "red": "red"}.get(color, "muted")
-            self.card_eps_health.set_value(word)
-            self.card_eps_health.set_footer((message or word).upper()[:40], footer)
-            # Healthy: show the lifecycle state; otherwise the health status.
-            self.lifecycle_roster.set_status(
-                "EPS", lifecycle if word == "NOMINAL" else roster_status(word))
+        for card, key, render in (
+                (self.card_eps_gen, "generation_w",
+                 lambda v: (f"{v / 1000.0:.1f}", *sunlight_footer(e))),
+                (self.card_eps_load, "load_demand_w", supply),
+                (self.card_eps_soc, "battery_soc", soc_metric),
+                (self.card_eps_balance, "power_balance_w", balance_metric)):
+            show_metric(card, self._rx, "eps", to_float(e.get(key)), render)
+        self._refresh_eps_health()
+
+    def _refresh_eps_health(self):
+        """EPS health everywhere on this page, from the EPS panel's health()."""
+        word, message, lifecycle = ("NO DATA", "", "—") if self._eps_health_source is None \
+            else self._eps_health_source()
+        color = HEALTH_COLORS.get(word, "txt3")
+        footer = color if color in ("green", "amber", "red") else "muted"
+        if word == "NOMINAL" and not self._rx.is_fresh("eps"):
+            footer = "amber"  # healthy, but its measurements are not arriving
+        self.card_eps_health.set_value(word)
+        self.card_eps_health.set_footer((message or word).upper()[:40], footer)
+        self.roster.set_status("EPS", roster_status(word))
+        # Healthy: show the lifecycle state; otherwise the health status.
+        self.lifecycle_roster.set_status(
+            "EPS", lifecycle if word == "NOMINAL" else roster_status(word))
+
+        if self._degraded:
+            self.degraded_label.setText("DEGRADED: " + ", ".join(self._degraded))
+        elif word != "NOMINAL":
+            self.degraded_label.setText(f"EPS {word}")
+        elif self._has_state:
+            self.degraded_label.setText("ALL SUBSYSTEMS NOMINAL")
+        else:
+            self.degraded_label.setText("")

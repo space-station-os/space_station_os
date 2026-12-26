@@ -35,6 +35,10 @@ EPS health (classify_health) is shared with the overview and the sidebar:
   FAULT     heartbeat unhealthy, "eps" diagnostic at ERROR (load not supplied)
   STALE     no heartbeat for HEARTBEAT_STALE_S
   NO DATA   nothing received yet
+
+Measurements have their own freshness, independent of the heartbeat: a source
+quiet for STALE_S keeps its last reading, greyed and marked STALE, a value that
+never arrived reads NO DATA, and the plots only take newly received samples.
 ============================================================================
 """
 
@@ -73,6 +77,7 @@ except Exception:
     _HAVE_DIST = False
 
 from space_station import theme
+from space_station.freshness import Freshness, STALE_S, show_metric, to_float
 from space_station.widgets import (
     MetricCard, SpecRow, TelemetryPlot, MeterBar, page_header
 )
@@ -88,7 +93,7 @@ _DDCU_TAGS = {
     "off": ("OFF", "red"),
     "tripped": ("TRIP", "red"),
 }
-HEARTBEAT_STALE_S = 5.0
+HEARTBEAT_STALE_S = STALE_S
 _LIFECYCLE_WORDS = {0: "UNCONFIGURED", 1: "INACTIVE", 2: "ACTIVE", 3: "FINALIZED"}
 HEALTH_COLORS = {
     "NOMINAL": "green",
@@ -102,7 +107,7 @@ _ROSTER_STATUS = {
     "DEGRADED": "degraded",
     "FAULT": "fault",
     "STALE": "stale",
-    "NO DATA": "offline",
+    "NO DATA": "no data",
 }
 _CONDITION_NAMES = {
     "eps": "EPS",
@@ -140,6 +145,25 @@ def classify_health(healthy, level, age_s):
 def roster_status(word):
     """SubsystemRoster status for an EPS health word."""
     return _ROSTER_STATUS.get(word, "unknown")
+
+
+def sunlight_footer(eps):
+    """(text, color) for the array card from the "eps" diagnostic values."""
+    eclipse = eps.get("in_eclipse")
+    if eclipse is None:
+        return "SUN STATE UNKNOWN", "muted"
+    return ("ECLIPSE", "muted") if eclipse == "true" else ("SUNLIT", "green")
+
+
+def balance_metric(watts):
+    return (f"{watts / 1000.0:+.1f}", "SURPLUS" if watts >= 0 else "DEFICIT",
+            "green" if watts >= 0 else "amber")
+
+
+def soc_metric(soc):
+    pct = soc * 100.0
+    low = pct < LOW_SOC_PCT
+    return f"{pct:.1f}", "LOW" if low else "NOMINAL", "red" if low else "green"
 
 
 _LOAD_RE = re.compile(
@@ -189,11 +213,8 @@ def _stat_line(label, unit):
     return row, val
 
 
-def _to_float(text):
-    try:
-        return float(text)
-    except (TypeError, ValueError):
-        return None
+def _tint(label, color_key):
+    label.setStyleSheet(f"color: {theme.color(color_key)};")
 
 
 class _Cell(QFrame):
@@ -235,6 +256,12 @@ class _Cell(QFrame):
         self.readout.setText(text)
         self.readout.setStyleSheet(f"color: {theme.color(color_key)};")
 
+    def set_stale(self, text):
+        """Keep the last readout, greyed and marked as no longer live."""
+        self.set_tag("STALE", "amber")
+        self.readout.setStyleSheet(f"color: {theme.color('txt3')};")
+        self.setToolTip(text)
+
 
 class EPSWidget(QWidget):
     def __init__(self, node, parent=None):
@@ -258,7 +285,10 @@ class EPSWidget(QWidget):
         self._hb_time = None
         self._diag_levels = {}
         self._injected = {}
+        self._rx = Freshness()
         self._plot_t = 0.0
+        self._plotted_count = 0
+        self._plot_gap = False
 
         self._build_ui()
         self._init_ros()
@@ -335,7 +365,8 @@ class EPSWidget(QWidget):
         soc_card.setProperty("class", "card")
         sl = QVBoxLayout(soc_card)
         sl.setContentsMargins(16, 14, 16, 14)
-        sl.addWidget(_card_header("BATTERY STATE OF CHARGE"))
+        self.hdr_soc = _card_header("BATTERY STATE OF CHARGE")
+        sl.addWidget(self.hdr_soc)
         self.plot_soc = TelemetryPlot(max_points=600, y_range=(0, 100),
                                       setpoint=LOW_SOC_PCT, y_label="%")
         self.plot_soc.setMinimumHeight(PLOT_MIN_HEIGHT)
@@ -346,7 +377,8 @@ class EPSWidget(QWidget):
         gen_card.setProperty("class", "card")
         gl = QVBoxLayout(gen_card)
         gl.setContentsMargins(16, 14, 16, 14)
-        gl.addWidget(_card_header("ARRAY GENERATION"))
+        self.hdr_gen = _card_header("ARRAY GENERATION")
+        gl.addWidget(self.hdr_gen)
         self.plot_gen = TelemetryPlot(max_points=600, y_range=(0, ARRAY_PEAK_KW * 1.05),
                                       y_label="kW")
         self.plot_gen.setMinimumHeight(PLOT_MIN_HEIGHT)
@@ -376,7 +408,8 @@ class EPSWidget(QWidget):
         al = QVBoxLayout(arr_card)
         al.setContentsMargins(16, 14, 16, 14)
         al.setSpacing(12)
-        al.addWidget(_card_header("ARRAY / POINTING"))
+        self.hdr_array = _card_header("ARRAY / POINTING")
+        al.addWidget(self.hdr_array)
         r1, self.val_sun = _stat_line("Sun State", "")
         r2, self.val_illum = _stat_line("Illumination", "%")
         r3, self.val_beta = _stat_line("Beta Angle", "°")
@@ -392,7 +425,8 @@ class EPSWidget(QWidget):
         ul = QVBoxLayout(ssu_card)
         ul.setContentsMargins(16, 14, 16, 14)
         ul.setSpacing(12)
-        ul.addWidget(_card_header("SEQUENTIAL SHUNT UNIT"))
+        self.hdr_ssu = _card_header("SEQUENTIAL SHUNT UNIT")
+        ul.addWidget(self.hdr_ssu)
         r6, self.val_ssu_v = _stat_line("SSU Voltage", "V")
         r7, self.val_ssu_i = _stat_line("SSU Current", "A")
         r8, self.val_avail = _stat_line("Available Power", "kW")
@@ -478,7 +512,8 @@ class EPSWidget(QWidget):
         loads_frame.setProperty("class", "card")
         lv = QVBoxLayout(loads_frame)
         lv.setContentsMargins(16, 14, 16, 14)
-        lv.addWidget(_card_header("LOADS"))
+        self.hdr_loads = _card_header("LOADS")
+        lv.addWidget(self.hdr_loads)
         self.loads_grid = QGridLayout()
         self.loads_grid.setHorizontalSpacing(24)
         self.loads_grid.setVerticalSpacing(6)
@@ -529,6 +564,7 @@ class EPSWidget(QWidget):
             values = {kv.key: kv.value for kv in status.values}
             values["_message"] = status.message
             values["_level"] = level_int(status.level)
+            self._rx.mark(status.name)
             self._diag_levels[status.name] = (values["_level"], status.message)
             if status.name == "eps/faults":
                 self._injected = {k: v for k, v in values.items() if not k.startswith("_")}
@@ -559,18 +595,23 @@ class EPSWidget(QWidget):
 
     def _on_bcdu(self, msg):
         self._bcdu = msg
+        self._rx.mark("bcdu")
 
     def _on_channel(self, idx, msg):
         self._channels[idx] = msg
+        self._rx.mark(("channel", idx))
 
     def _on_oru(self, idx, msg):
         self._orus[idx] = msg
+        self._rx.mark(("oru", idx))
 
     def _on_mbsu(self, idx, msg):
         self._mbsus[idx] = msg
+        self._rx.mark(("mbsu", idx))
 
     def _on_ddcu(self, idx, msg):
         self._ddcus[idx] = msg
+        self._rx.mark(("ddcu", idx))
 
     # ----------------------------- refresh -----------------------------
     def _refresh(self):
@@ -582,132 +623,151 @@ class EPSWidget(QWidget):
         self._refresh_batteries()
         self._refresh_distribution()
 
+    def _show(self, card, key, value, render):
+        show_metric(card, self._rx, key, value, render)
+
+    def _set_header(self, label, title, key):
+        """Card header, carrying the age of its data once that is stale."""
+        stale = self._rx.is_stale(key)
+        label.setText(f"{title} · {self._rx.stale_text(key)}" if stale else title)
+        label.setStyleSheet(f"color: {theme.color('amber')};" if stale else "")
+
+    def _refresh_plots(self, gen_w, soc):
+        # Only a newly received diagnostic is a new sample.
+        self._set_header(self.hdr_gen, "ARRAY GENERATION", "eps")
+        self._set_header(self.hdr_soc, "BATTERY STATE OF CHARGE", "eps")
+        if self._rx.is_stale("eps"):
+            self._plot_gap = True
+        if self._rx.count("eps") == self._plotted_count:
+            return
+        self._plotted_count = self._rx.count("eps")
+        for plot, value, scale in ((self.plot_gen, gen_w, 1.0e-3), (self.plot_soc, soc, 100.0)):
+            if value is None:
+                continue
+            if self._plot_gap:
+                plot.add_gap(self._plot_t)
+            plot.add_point(self._plot_t, value * scale)
+        self._plot_gap = False
+
     def _refresh_balance(self):
         e = self._eps
-        gen = _to_float(e.get("generation_w"))
-        load = _to_float(e.get("load_demand_w"))
-        served = _to_float(e.get("load_served_w"))
-        unserved = _to_float(e.get("unserved_load_w"))
-        balance = _to_float(e.get("power_balance_w"))
-        soc = _to_float(e.get("battery_soc"))
-        eclipse = e.get("in_eclipse") == "true"
+        gen = to_float(e.get("generation_w"))
+        load = to_float(e.get("load_demand_w"))
+        unserved = to_float(e.get("unserved_load_w"))
+        balance = to_float(e.get("power_balance_w"))
+        soc = to_float(e.get("battery_soc"))
 
-        if gen is not None:
-            self.card_gen.set_value(f"{gen / 1000.0:.1f}")
-            self.card_gen.set_footer("ECLIPSE" if eclipse else "SUNLIT",
-                                     "muted" if eclipse else "green")
-            self.plot_gen.add_point(self._plot_t, gen / 1000.0)
-        if load is not None:
-            self.card_load.set_value(f"{load / 1000.0:.1f}")
-            if unserved is not None and unserved > 1.0:
-                self.card_load.set_footer(f"{unserved / 1000.0:.1f} KW UNSERVED", "red")
-            elif served is not None:
-                self.card_load.set_footer("FULLY SUPPLIED", "green")
-        if balance is not None:
-            self.card_balance.set_value(f"{balance / 1000.0:+.1f}")
-            self.card_balance.set_footer("SURPLUS" if balance >= 0 else "DEFICIT",
-                                         "green" if balance >= 0 else "amber")
-        if soc is not None:
-            pct = soc * 100.0
-            self.card_soc.set_value(f"{pct:.1f}")
-            self.card_soc.set_footer(
-                "LOW" if pct < LOW_SOC_PCT else "NOMINAL",
-                "red" if pct < LOW_SOC_PCT else "green")
-            self.plot_soc.add_point(self._plot_t, pct)
-        if self._bcdu is not None:
-            v = self._bcdu.bus_voltage
-            self.card_bus.set_value(f"{v:.1f}")
+        def supply(v):
+            text = f"{v / 1000.0:.1f}"
+            if unserved is None:
+                return text, "SUPPLY UNKNOWN", "muted"
+            if unserved > 1.0:
+                return text, f"{unserved / 1000.0:.1f} KW UNSERVED", "red"
+            return text, "FULLY SUPPLIED", "green"
+
+        def bus(v):
             if v <= 0.0:
-                self.card_bus.set_footer("BUS DOWN", "red")
-            elif v < 155.0:
-                self.card_bus.set_footer("ON BATTERY", "amber")
-            else:
-                self.card_bus.set_footer("ON ARRAY", "green")
+                return f"{v:.1f}", "BUS DOWN", "red"
+            if v < 155.0:
+                return f"{v:.1f}", "ON BATTERY", "amber"
+            return f"{v:.1f}", "ON ARRAY", "green"
 
-        charge = _to_float(e.get("battery_charge_w"))
-        discharge = _to_float(e.get("battery_discharge_w"))
-        shunt = _to_float(e.get("shunted_power_w"))
-        if charge is not None:
-            self.meter_charge.set_value(f"{charge / 1000.0:.1f}",
-                                        min(charge / 1000.0 / ARRAY_PEAK_KW, 1.0))
-        if discharge is not None:
-            self.meter_discharge.set_value(f"{discharge / 1000.0:.1f}",
-                                           min(discharge / 1000.0 / ARRAY_PEAK_KW, 1.0))
-        if shunt is not None:
-            self.meter_shunt.set_value(f"{shunt / 1000.0:.1f}",
-                                       min(shunt / 1000.0 / ARRAY_PEAK_KW, 1.0))
+        self._show(self.card_gen, "eps", gen, lambda v: (
+            f"{v / 1000.0:.1f}", *sunlight_footer(e)))
+        self._show(self.card_load, "eps", load, supply)
+        self._show(self.card_balance, "eps", balance, balance_metric)
+        self._show(self.card_soc, "eps", soc, soc_metric)
+        self._show(self.card_bus, "bcdu",
+                   None if self._bcdu is None else to_float(self._bcdu.bus_voltage), bus)
+        self._refresh_plots(gen, soc)
+
+        for meter, key in ((self.meter_charge, "battery_charge_w"),
+                           (self.meter_discharge, "battery_discharge_w"),
+                           (self.meter_shunt, "shunted_power_w")):
+            value = to_float(e.get(key))
+            if value is None:
+                meter.set_unavailable()
+            elif self._rx.is_stale("eps"):
+                meter.set_unavailable("STALE")
+            else:
+                meter.set_value(f"{value / 1000.0:.1f}",
+                                min(value / 1000.0 / ARRAY_PEAK_KW, 1.0))
 
     def _refresh_solar(self):
         s = self._solar
-        if not s:
-            return
-        illum = _to_float(s.get("illumination"))
-        beta = _to_float(s.get("beta_deg"))
-        degr = _to_float(s.get("degradation_factor"))
-        locked = s.get("gimbal_locked") == "true"
-        msg = s.get("_message", "")
-        self.val_sun.setText("ECLIPSE" if msg == "eclipse" else "SUN")
-        if illum is not None:
-            self.val_illum.setText(f"{illum * 100.0:.0f}")
-        if beta is not None:
-            self.val_beta.setText(f"{beta:+.1f}")
-        self.val_gimbal.setText("GIMBAL LOCK" if locked else "TRACKING")
-        self.val_gimbal.setStyleSheet(
-            f"color: {theme.color('amber') if locked else theme.color('txt')};")
-        if degr is not None:
-            self.val_degr.setText(f"{degr * 100.0:.0f}")
-            self.val_degr.setStyleSheet(
-                f"color: {theme.color('amber') if degr < 1.0 else theme.color('txt')};")
-        for key, label, fmt in (("ssu_voltage_v", self.val_ssu_v, "{:.1f}"),
-                                ("ssu_current_a", self.val_ssu_i, "{:.0f}"),
-                                ("panel_temperature_c", self.val_panel_t, "{:.1f}")):
-            v = _to_float(s.get(key))
-            if v is not None:
-                label.setText(fmt.format(v))
-        avail = _to_float(self._eps.get("available_power_w"))
-        if avail is not None:
-            self.val_avail.setText(f"{avail / 1000.0:.1f}")
+        self._set_header(self.hdr_array, "ARRAY / POINTING", "eps/solar")
+        self._set_header(self.hdr_ssu, "SEQUENTIAL SHUNT UNIT", "eps/solar")
+        stale = self._rx.is_stale("eps/solar")
+
+        def line(label, text, color="txt", is_stale=stale):
+            label.setText("—" if text is None else text)
+            _tint(label, "txt3" if text is None or is_stale else color)
+
+        def number(key, fmt, scale=1.0):
+            value = to_float(s.get(key))
+            return None if value is None else fmt.format(value * scale)
+
+        message = s.get("_message")
+        line(self.val_sun, None if message is None else
+             "ECLIPSE" if message == "eclipse" else "SUN")
+        line(self.val_illum, number("illumination", "{:.0f}", 100.0))
+        line(self.val_beta, number("beta_deg", "{:+.1f}"))
+        gimbal = s.get("gimbal_locked")
+        locked = gimbal == "true"
+        line(self.val_gimbal, None if gimbal is None else
+             "GIMBAL LOCK" if locked else "TRACKING", "amber" if locked else "txt")
+        degraded = (to_float(s.get("degradation_factor")) or 0.0) < 1.0
+        line(self.val_degr, number("degradation_factor", "{:.0f}", 100.0),
+             "amber" if degraded else "txt")
+        line(self.val_ssu_v, number("ssu_voltage_v", "{:.1f}"))
+        line(self.val_ssu_i, number("ssu_current_a", "{:.0f}"))
+        line(self.val_panel_t, number("panel_temperature_c", "{:.1f}"))
+        avail = to_float(self._eps.get("available_power_w"))
+        line(self.val_avail, None if avail is None else f"{avail / 1000.0:.1f}",
+             is_stale=self._rx.is_stale("eps"))
 
     def _refresh_bcdu(self):
-        if self._bcdu is not None:
-            mode = self._bcdu.mode or "idle"
-            self.card_bcdu_mode.set_value(mode.upper())
-            if self._bcdu.fault:
-                faulted = int(self._bcdu_diag.get("fault", "0") or 0)
-                self.card_bcdu_mode.set_footer(
-                    (self._bcdu.fault_message or "FAULT").upper(),
-                    "red" if faulted else "amber")
-            else:
-                self.card_bcdu_mode.set_footer("NOMINAL", "green")
-            self.card_bcdu_i.set_value(f"{self._bcdu.current_draw:+.0f}")
-            self.card_bcdu_i.set_footer(
-                "TO BUS" if self._bcdu.current_draw > 0 else
-                "FROM BUS" if self._bcdu.current_draw < 0 else "—", "muted")
-
-        batt = _to_float(self._eps.get("battery_power_w"))
-        if batt is not None:
-            self.card_batt_p.set_value(f"{batt / 1000.0:+.1f}")
-            self.card_batt_p.set_footer(
-                "DISCHARGING" if batt > 0 else "CHARGING" if batt < 0 else "IDLE",
-                "amber" if batt > 0 else "green" if batt < 0 else "muted")
-
         d = self._bcdu_diag
-        if d:
-            faulted = int(d.get("fault", "0"))
-            degraded = int(d.get("degraded", "0"))
-            self.card_bcdu_health.set_value(
-                f"{d.get('charging', '0')}C · {d.get('discharging', '0')}D · "
-                f"{d.get('idle', '0')}I")
+        faulted = int(to_float(d.get("fault")) or 0)
+        degraded = int(to_float(d.get("degraded")) or 0)
+
+        def mode(msg):
+            text = (msg.mode or "idle").upper()
+            if msg.fault:
+                return (text, (msg.fault_message or "FAULT").upper(),
+                        "red" if faulted or msg.mode == "fault" else "amber")
+            return text, "NOMINAL", "green"
+
+        def current(msg):
+            return (f"{msg.current_draw:+.0f}",
+                    "TO BUS" if msg.current_draw > 0 else
+                    "FROM BUS" if msg.current_draw < 0 else "—", "muted")
+
+        def battery(v):
+            return (f"{v / 1000.0:+.1f}",
+                    "DISCHARGING" if v > 0 else "CHARGING" if v < 0 else "IDLE",
+                    "amber" if v > 0 else "green" if v < 0 else "muted")
+
+        def channels(_):
+            text = (f"{d.get('charging', '0')}C · {d.get('discharging', '0')}D · "
+                    f"{d.get('idle', '0')}I")
             if faulted:
-                self.card_bcdu_health.set_footer(f"{faulted} FAULTED", "red")
-            elif degraded:
-                self.card_bcdu_health.set_footer(f"{degraded} DEGRADED", "amber")
-            else:
-                self.card_bcdu_health.set_footer("ALL NOMINAL", "green")
+                return text, f"{faulted} FAULTED", "red"
+            if degraded:
+                return text, f"{degraded} DEGRADED", "amber"
+            return text, "ALL NOMINAL", "green"
+
+        self._show(self.card_bcdu_mode, "bcdu", self._bcdu, mode)
+        self._show(self.card_bcdu_i, "bcdu", self._bcdu, current)
+        self._show(self.card_batt_p, "eps", to_float(self._eps.get("battery_power_w")), battery)
+        self._show(self.card_bcdu_health, "eps/bcdu", d.get("fault"), channels)
 
         for c, msg in enumerate(self._channels):
             cell = self.channel_cells[c]
             if msg is None:
+                continue
+            if self._rx.is_stale(("channel", c)):
+                cell.set_stale(self._rx.stale_text(("channel", c)))
                 continue
             mode = msg.mode or "idle"
             tag, color = _MODE_TAGS.get(mode, (mode.upper(), "txt3"))
@@ -720,31 +780,23 @@ class EPSWidget(QWidget):
 
     def _refresh_batteries(self):
         b = self._battery
-        energy = _to_float(self._eps.get("stored_energy_kwh"))
-        if energy is not None:
-            self.card_energy.set_value(f"{energy:.1f}")
-            self.card_energy.set_footer("AT OPEN CIRCUIT", "muted")
-        min_soc = _to_float(self._eps.get("min_oru_soc"))
-        if min_soc is not None:
-            self.card_min_soc.set_value(f"{min_soc * 100.0:.1f}")
-            self.card_min_soc.set_footer(
-                "LOW" if min_soc * 100.0 < LOW_SOC_PCT else "NOMINAL",
-                "red" if min_soc * 100.0 < LOW_SOC_PCT else "green")
-        max_t = _to_float(b.get("max_temperature_c"))
-        if max_t is not None:
-            hot = int(b.get("overheated_orus", "0") or 0)
-            self.card_batt_t.set_value(f"{max_t:.1f}")
-            self.card_batt_t.set_footer(f"{hot} OVER TEMP" if hot else "NOMINAL",
-                                        "red" if hot else "green")
-        failed = b.get("failed_orus")
-        if failed is not None:
-            self.card_failed.set_value(failed)
-            self.card_failed.set_footer("NONE" if failed == "0" else "ISOLATED",
-                                        "green" if failed == "0" else "amber")
+        hot_orus = int(to_float(b.get("overheated_orus")) or 0)
+        self._show(self.card_energy, "eps", to_float(self._eps.get("stored_energy_kwh")),
+                   lambda v: (f"{v:.1f}", "AT OPEN CIRCUIT", "muted"))
+        self._show(self.card_min_soc, "eps", to_float(self._eps.get("min_oru_soc")), soc_metric)
+        self._show(self.card_batt_t, "eps/battery", to_float(b.get("max_temperature_c")),
+                   lambda v: (f"{v:.1f}", f"{hot_orus} OVER TEMP" if hot_orus else "NOMINAL",
+                              "red" if hot_orus else "green"))
+        self._show(self.card_failed, "eps/battery", b.get("failed_orus"),
+                   lambda v: (v, "NONE" if v == "0" else "ISOLATED",
+                              "green" if v == "0" else "amber"))
 
         for i, msg in enumerate(self._orus):
             cell = self.oru_cells[i]
             if msg is None:
+                continue
+            if self._rx.is_stale(("oru", i)):
+                cell.set_stale(self._rx.stale_text(("oru", i)))
                 continue
             pct = msg.percentage * 100.0
             dead = msg.power_supply_health == BatteryState.POWER_SUPPLY_HEALTH_DEAD
@@ -770,38 +822,39 @@ class EPSWidget(QWidget):
 
     def _refresh_distribution(self):
         e = self._eps
-        requested = _to_float(e.get("load_demand_w"))
-        served = _to_float(e.get("load_served_w"))
-        shed = e.get("shed_loads")
-        loss = _to_float(e.get("distribution_loss_w"))
-        capability = _to_float(e.get("supply_capability_w"))
-        primary = _to_float(e.get("primary_load_w"))
-        if requested is not None:
-            self.card_requested.set_value(f"{requested / 1000.0:.1f}")
-            self.card_requested.set_footer(f"{len(self._loads)} LOADS", "muted")
-        if served is not None and requested is not None:
-            self.card_served.set_value(f"{served / 1000.0:.1f}")
-            short = requested - served
-            self.card_served.set_footer(
-                f"{short / 1000.0:.1f} KW SHORT" if short > 1.0 else "ALL SUPPLIED",
-                "red" if short > 1.0 else "green")
-        if shed is not None:
-            self.card_shed.set_value(shed)
-            self.card_shed.set_footer("NONE" if shed == "0" else "LOWEST PRIORITY FIRST",
-                                      "green" if shed == "0" else "amber")
-        if loss is not None:
-            self.card_dist_loss.set_value(f"{loss / 1000.0:.2f}")
-            self.card_dist_loss.set_footer("DDCU HEAT", "muted")
-        if capability is not None and primary is not None:
-            margin = capability - primary
-            self.card_margin.set_value(f"{margin / 1000.0:.1f}")
-            self.card_margin.set_footer("ARRAY + BATTERIES",
-                                        "green" if margin > 5000.0 else "amber")
+        requested = to_float(e.get("load_demand_w"))
+        served = to_float(e.get("load_served_w"))
+        capability = to_float(e.get("supply_capability_w"))
+        primary = to_float(e.get("primary_load_w"))
+        margin = None if capability is None or primary is None else capability - primary
+
+        def served_metric(v):
+            text = f"{v / 1000.0:.1f}"
+            if requested is None:
+                return text, "DEMAND UNKNOWN", "muted"
+            short = requested - v
+            return (text, f"{short / 1000.0:.1f} KW SHORT" if short > 1.0 else "ALL SUPPLIED",
+                    "red" if short > 1.0 else "green")
+
+        self._show(self.card_requested, "eps", requested,
+                   lambda v: (f"{v / 1000.0:.1f}", f"{len(self._loads)} LOADS", "muted"))
+        self._show(self.card_served, "eps", served, served_metric)
+        self._show(self.card_shed, "eps", e.get("shed_loads"),
+                   lambda v: (v, "NONE" if v == "0" else "LOWEST PRIORITY FIRST",
+                              "green" if v == "0" else "amber"))
+        self._show(self.card_dist_loss, "eps", to_float(e.get("distribution_loss_w")),
+                   lambda v: (f"{v / 1000.0:.2f}", "DDCU HEAT", "muted"))
+        self._show(self.card_margin, "eps", margin,
+                   lambda v: (f"{v / 1000.0:.1f}", "ARRAY + BATTERIES",
+                              "green" if v > 5000.0 else "amber"))
 
         for m, msg in enumerate(self._mbsus):
             if msg is None:
                 continue
             cell = self.mbsu_cells[m]
+            if self._rx.is_stale(("mbsu", m)):
+                cell.set_stale(self._rx.stale_text(("mbsu", m)))
+                continue
             if msg.unstable:
                 cell.set_tag("DOWN", "red")
             elif msg.fault:
@@ -823,6 +876,9 @@ class EPSWidget(QWidget):
             if msg is None:
                 continue
             cell = self.ddcu_cells[d]
+            if self._rx.is_stale(("ddcu", d)):
+                cell.set_stale(self._rx.stale_text(("ddcu", d)))
+                continue
             tag, color = _DDCU_TAGS.get(msg.mode, (msg.mode.upper(), "txt3"))
             cell.set_tag(tag, color)
             load_pct = 100.0 * msg.output_power / msg.rated_power if msg.rated_power else 0.0
@@ -839,6 +895,8 @@ class EPSWidget(QWidget):
         self._refresh_load_rows()
 
     def _refresh_load_rows(self):
+        self._set_header(self.hdr_loads, "LOADS", "eps/loads")
+        stale = self._rx.is_stale("eps/loads")
         names = sorted(self._loads, key=lambda n: (self._loads[n][2], n))
         while len(self._load_rows) < len(names):
             row = len(self._load_rows) + 1
@@ -860,7 +918,9 @@ class EPSWidget(QWidget):
             labels[1].setText(str(priority))
             labels[2].setText(str(ddcu))
             labels[3].setText(f"{served:.0f} / {requested:.0f} W")
-            if shed:
+            if stale:
+                state, color = "STALE", "amber"
+            elif shed:
                 state, color = "SHED", "red"
             elif served + 1.0 < requested:
                 state, color = "LIMITED", "amber"
@@ -869,7 +929,9 @@ class EPSWidget(QWidget):
             labels[4].setText(state)
             labels[4].setStyleSheet(f"color: {theme.color(color)};")
             labels[0].setStyleSheet(
-                f"color: {theme.color('txt3') if shed else theme.color('txt')};")
+                f"color: {theme.color('txt3') if shed or stale else theme.color('txt')};")
+            for lab in labels[1:4]:
+                lab.setStyleSheet(f"color: {theme.color('txt3')};" if stale else "")
 
     # ----------------------------- health -----------------------------
     def health(self):
@@ -881,6 +943,11 @@ class EPSWidget(QWidget):
         message = self._hb.status_message if self._hb is not None else ""
         if word == "STALE":
             message = f"no heartbeat for {age:.0f} s"
+        elif word != "NO DATA" and not self._rx.is_fresh("eps"):
+            # Alive, but its measurements are not being received.
+            quiet = self._rx.age("eps")
+            note = "no diagnostics" if quiet is None else f"diagnostics stale {quiet:.0f} s"
+            message = note if word == "NOMINAL" else f"{message or word.lower()}; {note}"
         lifecycle = "—" if self._hb is None else _LIFECYCLE_WORDS.get(
             int(self._hb.lifecycle_state), "UNKNOWN")
         return word, message, lifecycle
@@ -899,21 +966,24 @@ class EPSWidget(QWidget):
         self.health_message.setStyleSheet(
             f"color: {theme.color('txt') if word == 'NOMINAL' else theme.color(color)};")
 
+        # Conditions and injected faults come with the diagnostics.
+        if self._rx.age("eps") is None:
+            for label in (self.health_conditions, self.health_injected):
+                label.setText("no data")
+                _tint(label, "txt3")
+            return
         lines = []
+        worst = 0
         for name, (level, msg) in sorted(self._diag_levels.items()):
             if name in _CONDITION_NAMES and level > 0:
                 tag = "ERR" if level >= 2 else "WARN"
                 lines.append(f"{tag:4} {_CONDITION_NAMES[name]}: {msg}")
-        self.health_conditions.setText("\n".join(lines) if lines else "none")
-        worst = max((lv for n, (lv, _) in self._diag_levels.items() if n in _CONDITION_NAMES),
-                    default=0)
-        self.health_conditions.setStyleSheet(
-            f"color: {theme.color('red' if worst >= 2 else 'amber' if worst else 'txt3')};")
-
-        if self._injected:
-            self.health_injected.setText(
-                "\n".join(f"{k}  ({v})" for k, v in sorted(self._injected.items())))
-            self.health_injected.setStyleSheet(f"color: {theme.color('amber')};")
-        else:
-            self.health_injected.setText("none")
-            self.health_injected.setStyleSheet(f"color: {theme.color('txt3')};")
+                worst = max(worst, level)
+        injected = [f"{k}  ({v})" for k, v in sorted(self._injected.items())]
+        stale = self._rx.is_stale("eps")
+        for label, entries, color in (
+                (self.health_conditions, lines, "red" if worst >= 2 else "amber"),
+                (self.health_injected, injected, "amber")):
+            text = "\n".join(entries) if entries else "none"
+            label.setText(f"{self._rx.stale_text('eps')}\n{text}" if stale else text)
+            _tint(label, "txt3" if stale or not entries else color)

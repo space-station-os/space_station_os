@@ -49,6 +49,7 @@ class TelemetryPlot(pg.PlotWidget):
             pen=pg.mkPen(accent, width=2),
             fillLevel=(y_range[0] if y_range else 0),
             brush=fill,
+            connect="finite",
         )
 
         if y_range is not None:
@@ -75,6 +76,10 @@ class TelemetryPlot(pg.PlotWidget):
         self._x.append(t)
         self._y.append(y)
         self._curve.setData(list(self._x), list(self._y))
+
+    def add_gap(self, t):
+        """Break the trace, so an outage is not drawn as a measured line."""
+        self.add_point(t, float("nan"))
 
     def set_data(self, xs, ys):
         self._x = deque(xs, maxlen=self._max)
