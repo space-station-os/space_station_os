@@ -22,8 +22,9 @@ import math
 import sys
 import os
 
-config_path = sys.argv[1] if len(sys.argv) > 1 else "../config/config.json"
-output_path = sys.argv[2] if len(sys.argv) > 1 else "../src"
+if len(sys.argv) != 3:
+    sys.exit("Usage: jacob_cmgs_casadi.py CONFIG OUTPUT_DIRECTORY")
+config_path, output_path = sys.argv[1:]
 
 with open(config_path) as f:
     config = json.load(f)
@@ -33,6 +34,8 @@ beta = math.radians(config["beta_degrees"])
 
 output_filename = config["code_generation"]["output_file"]
 use_cpp = config["code_generation"]["enable_cpp"]
+if output_filename != "L_p_func.cpp" or use_cpp is not True:
+    sys.exit("The CMG build requires L_p_func.cpp with enable_cpp set to true")
 
 delta_1, delta_2, delta_3, delta_4 = ca.MX.sym(
     'delta_1', 1), ca.MX.sym(
