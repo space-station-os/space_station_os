@@ -3,7 +3,7 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (EmitEvent, IncludeLaunchDescription, LogInfo,
+from launch.actions import (EmitEvent, IncludeLaunchDescription, LogInfo, OpaqueFunction,
                             RegisterEventHandler, Shutdown, TimerAction)
 from launch.event_handlers import OnProcessStart
 from launch.events import matches_action
@@ -25,11 +25,16 @@ def _activate(node):
         transition_id=lifecycle_msgs.msg.Transition.TRANSITION_ACTIVATE))
 
 
+def _shutdown_after_gui_exit(context):
+    # Ctrl+C may already have started shutdown for the entire launch.
+    return [] if context.is_shutdown else [Shutdown()]
+
+
 def generate_launch_description():
     space_station_pkg = get_package_share_directory('space_station')
 
     # ---- Mission-control GUI ----
-    # on_exit=Shutdown(): when the GUI process exits (window closed or the END
+    # When the GUI process exits (window closed or the END
     # button), tear down the ENTIRE launch -- every node is terminated, so no
     # zombie ars/ogs/wrs/cabin/sim/core processes are left behind.
     gui = Node(
@@ -37,7 +42,7 @@ def generate_launch_description():
         executable='space_station',
         name='space_station_gui_node',
         output='screen',
-        on_exit=Shutdown(),
+        on_exit=[OpaqueFunction(function=_shutdown_after_gui_exit)],
     )
 
     # ---- ssos_core: system_manager (lifecycle) ----

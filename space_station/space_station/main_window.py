@@ -1,4 +1,5 @@
 import os
+import signal
 import sys
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QStackedWidget,
@@ -110,6 +111,7 @@ class MainWindow(QMainWindow):
             self.resize(1280, 800)
 
         # ---- ROS init ----
+        self._interrupted = False
         self._ros_ctx = rclpy.context.Context()
         rclpy.init(args=None, context=self._ros_ctx)
         self.node: Node = rclpy.create_node('space_station_gui_node',
@@ -378,9 +380,10 @@ class MainWindow(QMainWindow):
 
     # ---------------- Session end ----------------
     def _on_end_clicked(self):
-        """Close the window -> closeEvent stops ROS + plays the exit splash ->
-        the GUI process exits -> launch on_exit=Shutdown terminates every other
-        ROS node, so nothing is left running."""
+        """Close the GUI and let launch stop the remaining nodes.
+
+        The GUI exit handler requests shutdown only if it is not already in progress.
+        """
         self.close()
 
     # ---------------- Sim speed control ----------------
@@ -528,19 +531,41 @@ class MainWindow(QMainWindow):
             pass
 
     def closeEvent(self, event):
-        # Stop ROS first (so timers/spin halt), play the exit splash, then close.
+        # Stop ROS first and skip the exit splash on SIGINT.
         self._shutdown_ros()
-        self._play_video("exit_vid.mp4")
+        if not self._interrupted:
+            self._play_video("exit_vid.mp4")
         super().closeEvent(event)
 
 
 def main():
     app = QApplication(sys.argv)
     theme.apply_theme(app)
-    w = MainWindow()
-    # Maximized by default so the console fills whatever screen it runs on.
-    w.showMaximized()
-    sys.exit(app.exec_())
+    interrupted = False
+
+    def request_shutdown(signum, frame):
+        # Do not interrupt a Qt callback or run ROS cleanup in a signal handler.
+        nonlocal interrupted
+        interrupted = True
+
+    def check_shutdown():
+        if interrupted:
+            timer.stop()
+            w._interrupted = True
+            w.close()
+            app.quit()
+
+    previous = signal.signal(signal.SIGINT, request_shutdown)
+    try:
+        w = MainWindow()
+        # Maximized by default so the console fills whatever screen it runs on.
+        w.showMaximized()
+        timer = QTimer(app)
+        timer.timeout.connect(check_shutdown)
+        timer.start(50)
+        sys.exit(app.exec_())
+    finally:
+        signal.signal(signal.SIGINT, previous)
 
 
 if __name__ == "__main__":
