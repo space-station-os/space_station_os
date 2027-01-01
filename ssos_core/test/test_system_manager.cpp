@@ -129,6 +129,7 @@ protected:
     manager_ = std::make_shared<ssos_core::SystemManager>(
       rclcpp::NodeOptions().parameter_overrides({
         rclcpp::Parameter("recovery_hold_s", recovery_hold_s()),
+        rclcpp::Parameter("heartbeat_timeout_s", heartbeat_timeout_s()),
         rclcpp::Parameter("eval_period_s", 0.1)}));
     manager_->configure();
     manager_->activate();
@@ -139,7 +140,12 @@ protected:
     fault_pub_ = client_->create_publisher<FaultEvent>("/ssos/fault_event", 10);
     state_sub_ = client_->create_subscription<SystemState>(
       "/ssos/system_state", 10,
-      [this](SystemState::SharedPtr m) {states_.push_back(m->state);});
+      [this](SystemState::SharedPtr m) {
+        if (m->state == SystemState::RECOVERY && !saw(SystemState::RECOVERY)) {
+          first_recovery_ = m->stamp;
+        }
+        states_.push_back(m->state);
+      });
 
     executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
     executor_->add_node(manager_->get_node_base_interface());
@@ -158,13 +164,16 @@ protected:
   }
 
   virtual double recovery_hold_s() const {return 0.5;}
+  virtual double heartbeat_timeout_s() const {return 5.0;}
 
   // Publish heartbeats at 20 Hz for the given duration.
-  void heartbeats_for(std::chrono::milliseconds duration, bool healthy)
+  void heartbeats_for(
+    std::chrono::milliseconds duration, bool healthy,
+    uint8_t lifecycle = SubsystemHeartbeat::LIFECYCLE_ACTIVE)
   {
     SubsystemHeartbeat hb;
     hb.subsystem_name = "eps";
-    hb.lifecycle_state = SubsystemHeartbeat::LIFECYCLE_ACTIVE;
+    hb.lifecycle_state = lifecycle;
     hb.healthy = healthy;
     const auto end = std::chrono::steady_clock::now() + duration;
     while (std::chrono::steady_clock::now() < end) {
@@ -213,10 +222,42 @@ protected:
     return std::find(states_.begin(), states_.end(), state) != states_.end();
   }
 
+  // Allow state notifications to arrive without publishing more heartbeats.
+  bool wait_for_state(uint8_t state)
+  {
+    const auto deadline = std::chrono::steady_clock::now() + 400ms;
+    while (!saw(state) && std::chrono::steady_clock::now() < deadline) {
+      spin_for(10ms);
+    }
+    return saw(state);
+  }
+
+  // Observe the fault transition without sending any post-fault heartbeats.
+  void establish_fault()
+  {
+    ASSERT_TRUE(heartbeats_until(SystemState::NOMINAL, 5s));
+    spin_for(100ms);  // Drain pre-fault heartbeats and state notifications.
+    ASSERT_TRUE(saw(SystemState::NOMINAL));
+    ASSERT_GT(fault_pub_->get_subscription_count(), 0u);
+    states_.clear();
+    inject_fault();
+    ASSERT_TRUE(wait_for_state(SystemState::DEGRADED));
+    ASSERT_EQ(manager_->get_current_state(), SystemState::DEGRADED);
+  }
+
+  // Include transient transitions even if the manager is already degraded again.
+  void expect_still_faulted() const
+  {
+    EXPECT_EQ(manager_->get_current_state(), SystemState::DEGRADED);
+    EXPECT_FALSE(saw(SystemState::RECOVERY));
+    EXPECT_FALSE(saw(SystemState::NOMINAL));
+  }
+
   rclcpp::Publisher<SubsystemHeartbeat>::SharedPtr hb_pub_;
   rclcpp::Publisher<FaultEvent>::SharedPtr fault_pub_;
   rclcpp::Subscription<SystemState>::SharedPtr state_sub_;
   std::vector<uint8_t> states_;
+  rclcpp::Time first_recovery_;
 };
 
 TEST_F(SystemManagerRecoveryTest, FaultClearsAfterHealthyHold)
@@ -324,6 +365,82 @@ TEST_F(SystemManagerNoRecoveryTest, NegativeHoldKeepsFaultLatched)
   inject_fault();
   heartbeats_for(1500ms, true);
   EXPECT_EQ(manager_->get_current_state(), SystemState::DEGRADED);
+}
+
+TEST_F(SystemManagerRecoveryTest, PreFaultHeartbeatCannotClearFault)
+{
+  ASSERT_NO_FATAL_FAILURE(establish_fault());
+  // More than the 0.5 s hold, well inside the 5 s heartbeat timeout.
+  spin_for(1200ms);
+  expect_still_faulted();
+}
+
+class SystemManagerContinuityTest : public SystemManagerRecoveryTest
+{
+protected:
+  double recovery_hold_s() const override {return 2.5;}
+  double heartbeat_timeout_s() const override {return 0.8;}
+
+  // Compare the manager's transition stamp with its own clock so a delayed
+  // subscription callback cannot mask an early recovery.
+  void expect_new_hold()
+  {
+    const auto resumed = manager_->now();
+    ASSERT_TRUE(heartbeats_until(SystemState::NOMINAL, 5s));
+    ASSERT_TRUE(wait_for_state(SystemState::NOMINAL));
+    ASSERT_TRUE(saw(SystemState::RECOVERY));
+    EXPECT_GE((first_recovery_ - resumed).seconds(), recovery_hold_s());
+  }
+};
+
+TEST_F(SystemManagerContinuityTest, TimeoutRequiresFullHoldAfterHeartbeatsResume)
+{
+  ASSERT_NO_FATAL_FAILURE(establish_fault());
+  const auto start = manager_->now();
+  heartbeats_for(600ms, true);
+  // The 0.8 s timeout expires about 1.4 s into a 2.5 s hold.
+  ASSERT_LT((manager_->now() - start).seconds() + heartbeat_timeout_s(), recovery_hold_s());
+  spin_for(1300ms);
+  expect_still_faulted();
+  expect_new_hold();
+}
+
+TEST_F(SystemManagerContinuityTest, UnhealthyHeartbeatRestartsHold)
+{
+  ASSERT_NO_FATAL_FAILURE(establish_fault());
+  heartbeats_for(600ms, true);
+  heartbeats_for(1300ms, false);
+  expect_still_faulted();
+  expect_new_hold();
+}
+
+TEST_F(SystemManagerContinuityTest, InactiveHeartbeatRestartsHold)
+{
+  ASSERT_NO_FATAL_FAILURE(establish_fault());
+  heartbeats_for(600ms, true);
+  heartbeats_for(1300ms, true, SubsystemHeartbeat::LIFECYCLE_INACTIVE);
+  expect_still_faulted();
+  expect_new_hold();
+}
+
+TEST_F(SystemManagerContinuityTest, SubsequentFaultRestartsHold)
+{
+  ASSERT_NO_FATAL_FAILURE(establish_fault());
+  heartbeats_for(1200ms, true);
+  const auto last_report = manager_->now();
+  heartbeats_for(50ms, true);
+  expect_still_faulted();
+
+  // Already DEGRADED, so there is no second state transition to wait for.
+  // Confirm reliable delivery and spin the manager before resuming reports.
+  ASSERT_GT(fault_pub_->get_subscription_count(), 0u);
+  inject_fault();
+  ASSERT_TRUE(fault_pub_->wait_for_all_acked(500ms));
+  // Separate the fault from the next healthy report without timing out.
+  spin_for(350ms);
+  ASSERT_LT((manager_->now() - last_report).seconds(), heartbeat_timeout_s());
+  expect_still_faulted();
+  expect_new_hold();
 }
 
 int main(int argc, char ** argv)
