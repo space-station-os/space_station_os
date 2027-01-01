@@ -1,0 +1,88 @@
+{
+  "schema_version": "1.0.0",
+  "units": "SI",
+  "body_frame": {"id": "body", "handedness": "right", "origin_component_id": "center", "axes": "fixed to center local axes"},
+  "quaternion_convention": "xyzw active local-to-body",
+  "support_model": "massless rigid non-occluding",
+  "resource_model": "none",
+  "cases": [
+    {"case_id": "A", "configuration_version": "1.0.0", "components": [
+      {"component_id": "moving", "shape": "uniform_box", "center_body_m": [-3, 0, 0], "q_body_from_local_xyzw": [0, 0, 0, 1], "size_m": [1, 1, 1], "mass_kg": 1, "faces": [
+        {"face_id": "moving.-X", "center_local_m": [-0.5, 0.0, 0.0], "normal_local": [-1, 0, 0], "area_m2": 1},
+        {"face_id": "moving.+X", "center_local_m": [0.5, 0.0, 0.0], "normal_local": [1, 0, 0], "area_m2": 1},
+        {"face_id": "moving.-Y", "center_local_m": [0.0, -0.5, 0.0], "normal_local": [0, -1, 0], "area_m2": 1},
+        {"face_id": "moving.+Y", "center_local_m": [0.0, 0.5, 0.0], "normal_local": [0, 1, 0], "area_m2": 1},
+        {"face_id": "moving.-Z", "center_local_m": [0.0, 0.0, -0.5], "normal_local": [0, 0, -1], "area_m2": 1},
+        {"face_id": "moving.+Z", "center_local_m": [0.0, 0.0, 0.5], "normal_local": [0, 0, 1], "area_m2": 1}
+      ]},
+      {"component_id": "center", "shape": "uniform_box", "center_body_m": [0, 0, 0], "q_body_from_local_xyzw": [0, 0, 0, 1], "size_m": [1, 1, 1], "mass_kg": 1, "faces": [
+        {"face_id": "center.-X", "center_local_m": [-0.5, 0.0, 0.0], "normal_local": [-1, 0, 0], "area_m2": 1},
+        {"face_id": "center.+X", "center_local_m": [0.5, 0.0, 0.0], "normal_local": [1, 0, 0], "area_m2": 1},
+        {"face_id": "center.-Y", "center_local_m": [0.0, -0.5, 0.0], "normal_local": [0, -1, 0], "area_m2": 1},
+        {"face_id": "center.+Y", "center_local_m": [0.0, 0.5, 0.0], "normal_local": [0, 1, 0], "area_m2": 1},
+        {"face_id": "center.-Z", "center_local_m": [0.0, 0.0, -0.5], "normal_local": [0, 0, -1], "area_m2": 1},
+        {"face_id": "center.+Z", "center_local_m": [0.0, 0.0, 0.5], "normal_local": [0, 0, 1], "area_m2": 1}
+      ]},
+      {"component_id": "right", "shape": "uniform_box", "center_body_m": [3, 0, 0], "q_body_from_local_xyzw": [0, 0, 0, 1], "size_m": [1, 1, 1], "mass_kg": 1, "faces": [
+        {"face_id": "right.-X", "center_local_m": [-0.5, 0.0, 0.0], "normal_local": [-1, 0, 0], "area_m2": 1},
+        {"face_id": "right.+X", "center_local_m": [0.5, 0.0, 0.0], "normal_local": [1, 0, 0], "area_m2": 1},
+        {"face_id": "right.-Y", "center_local_m": [0.0, -0.5, 0.0], "normal_local": [0, -1, 0], "area_m2": 1},
+        {"face_id": "right.+Y", "center_local_m": [0.0, 0.5, 0.0], "normal_local": [0, 1, 0], "area_m2": 1},
+        {"face_id": "right.-Z", "center_local_m": [0.0, 0.0, -0.5], "normal_local": [0, 0, -1], "area_m2": 1},
+        {"face_id": "right.+Z", "center_local_m": [0.0, 0.0, 0.5], "normal_local": [0, 0, 1], "area_m2": 1}
+      ]}
+    ]},
+    {"case_id": "B", "configuration_version": "1.0.0", "components": [
+      {"component_id": "moving", "shape": "uniform_box", "center_body_m": [0, 3, 0], "q_body_from_local_xyzw": [0, 0, 0, 1], "size_m": [1, 1, 1], "mass_kg": 1, "faces": [
+        {"face_id": "moving.-X", "center_local_m": [-0.5, 0.0, 0.0], "normal_local": [-1, 0, 0], "area_m2": 1},
+        {"face_id": "moving.+X", "center_local_m": [0.5, 0.0, 0.0], "normal_local": [1, 0, 0], "area_m2": 1},
+        {"face_id": "moving.-Y", "center_local_m": [0.0, -0.5, 0.0], "normal_local": [0, -1, 0], "area_m2": 1},
+        {"face_id": "moving.+Y", "center_local_m": [0.0, 0.5, 0.0], "normal_local": [0, 1, 0], "area_m2": 1},
+        {"face_id": "moving.-Z", "center_local_m": [0.0, 0.0, -0.5], "normal_local": [0, 0, -1], "area_m2": 1},
+        {"face_id": "moving.+Z", "center_local_m": [0.0, 0.0, 0.5], "normal_local": [0, 0, 1], "area_m2": 1}
+      ]},
+      {"component_id": "center", "shape": "uniform_box", "center_body_m": [0, 0, 0], "q_body_from_local_xyzw": [0, 0, 0, 1], "size_m": [1, 1, 1], "mass_kg": 1, "faces": [
+        {"face_id": "center.-X", "center_local_m": [-0.5, 0.0, 0.0], "normal_local": [-1, 0, 0], "area_m2": 1},
+        {"face_id": "center.+X", "center_local_m": [0.5, 0.0, 0.0], "normal_local": [1, 0, 0], "area_m2": 1},
+        {"face_id": "center.-Y", "center_local_m": [0.0, -0.5, 0.0], "normal_local": [0, -1, 0], "area_m2": 1},
+        {"face_id": "center.+Y", "center_local_m": [0.0, 0.5, 0.0], "normal_local": [0, 1, 0], "area_m2": 1},
+        {"face_id": "center.-Z", "center_local_m": [0.0, 0.0, -0.5], "normal_local": [0, 0, -1], "area_m2": 1},
+        {"face_id": "center.+Z", "center_local_m": [0.0, 0.0, 0.5], "normal_local": [0, 0, 1], "area_m2": 1}
+      ]},
+      {"component_id": "right", "shape": "uniform_box", "center_body_m": [3, 0, 0], "q_body_from_local_xyzw": [0, 0, 0, 1], "size_m": [1, 1, 1], "mass_kg": 1, "faces": [
+        {"face_id": "right.-X", "center_local_m": [-0.5, 0.0, 0.0], "normal_local": [-1, 0, 0], "area_m2": 1},
+        {"face_id": "right.+X", "center_local_m": [0.5, 0.0, 0.0], "normal_local": [1, 0, 0], "area_m2": 1},
+        {"face_id": "right.-Y", "center_local_m": [0.0, -0.5, 0.0], "normal_local": [0, -1, 0], "area_m2": 1},
+        {"face_id": "right.+Y", "center_local_m": [0.0, 0.5, 0.0], "normal_local": [0, 1, 0], "area_m2": 1},
+        {"face_id": "right.-Z", "center_local_m": [0.0, 0.0, -0.5], "normal_local": [0, 0, -1], "area_m2": 1},
+        {"face_id": "right.+Z", "center_local_m": [0.0, 0.0, 0.5], "normal_local": [0, 0, 1], "area_m2": 1}
+      ]}
+    ]},
+    {"case_id": "Half", "configuration_version": "1.0.0", "components": [
+      {"component_id": "moving", "shape": "uniform_box", "center_body_m": [-3, 0.5, 0], "q_body_from_local_xyzw": [0, 0, 0, 1], "size_m": [1, 1, 1], "mass_kg": 1, "faces": [
+        {"face_id": "moving.-X", "center_local_m": [-0.5, 0.0, 0.0], "normal_local": [-1, 0, 0], "area_m2": 1},
+        {"face_id": "moving.+X", "center_local_m": [0.5, 0.0, 0.0], "normal_local": [1, 0, 0], "area_m2": 1},
+        {"face_id": "moving.-Y", "center_local_m": [0.0, -0.5, 0.0], "normal_local": [0, -1, 0], "area_m2": 1},
+        {"face_id": "moving.+Y", "center_local_m": [0.0, 0.5, 0.0], "normal_local": [0, 1, 0], "area_m2": 1},
+        {"face_id": "moving.-Z", "center_local_m": [0.0, 0.0, -0.5], "normal_local": [0, 0, -1], "area_m2": 1},
+        {"face_id": "moving.+Z", "center_local_m": [0.0, 0.0, 0.5], "normal_local": [0, 0, 1], "area_m2": 1}
+      ]},
+      {"component_id": "center", "shape": "uniform_box", "center_body_m": [0, 0, 0], "q_body_from_local_xyzw": [0, 0, 0, 1], "size_m": [1, 1, 1], "mass_kg": 1, "faces": [
+        {"face_id": "center.-X", "center_local_m": [-0.5, 0.0, 0.0], "normal_local": [-1, 0, 0], "area_m2": 1},
+        {"face_id": "center.+X", "center_local_m": [0.5, 0.0, 0.0], "normal_local": [1, 0, 0], "area_m2": 1},
+        {"face_id": "center.-Y", "center_local_m": [0.0, -0.5, 0.0], "normal_local": [0, -1, 0], "area_m2": 1},
+        {"face_id": "center.+Y", "center_local_m": [0.0, 0.5, 0.0], "normal_local": [0, 1, 0], "area_m2": 1},
+        {"face_id": "center.-Z", "center_local_m": [0.0, 0.0, -0.5], "normal_local": [0, 0, -1], "area_m2": 1},
+        {"face_id": "center.+Z", "center_local_m": [0.0, 0.0, 0.5], "normal_local": [0, 0, 1], "area_m2": 1}
+      ]},
+      {"component_id": "right", "shape": "uniform_box", "center_body_m": [3, 0, 0], "q_body_from_local_xyzw": [0, 0, 0, 1], "size_m": [1, 1, 1], "mass_kg": 1, "faces": [
+        {"face_id": "right.-X", "center_local_m": [-0.5, 0.0, 0.0], "normal_local": [-1, 0, 0], "area_m2": 1},
+        {"face_id": "right.+X", "center_local_m": [0.5, 0.0, 0.0], "normal_local": [1, 0, 0], "area_m2": 1},
+        {"face_id": "right.-Y", "center_local_m": [0.0, -0.5, 0.0], "normal_local": [0, -1, 0], "area_m2": 1},
+        {"face_id": "right.+Y", "center_local_m": [0.0, 0.5, 0.0], "normal_local": [0, 1, 0], "area_m2": 1},
+        {"face_id": "right.-Z", "center_local_m": [0.0, 0.0, -0.5], "normal_local": [0, 0, -1], "area_m2": 1},
+        {"face_id": "right.+Z", "center_local_m": [0.0, 0.0, 0.5], "normal_local": [0, 0, 1], "area_m2": 1}
+      ]}
+    ]}
+  ]
+}

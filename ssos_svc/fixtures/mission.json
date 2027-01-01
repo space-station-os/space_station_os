@@ -1,0 +1,13 @@
+{
+ "schema_version":"1.0.0",
+ "baseline":"811e5f70881594b362ec003563a5aa6ba29659b5",
+ "time":{"epoch":"relative","step_ns":100000000,"sample":"left","state_count":"N+1"},
+ "receiver":{"face_id":"center.-X","node_id":"center.panel","load_id":"svc_critical","area_m2":1,"absorptivity":0.8,"efficiency":0.2,"heat_capacity_j_k":6000,"initial_temperature_k":293.15},
+ "orbit":{"mu_m3_s2":398600441800000,"earth_radius_m":6378140,"r_eci_m":[0,7000000,0],"v_eci_m_s":[-7546.053290107542,0,0],"j2":false,"drag":false},
+ "initial":{"q_eci_from_body_xyzw":[0,0,0,1],"omega_body_rad_s":[0,0,0],"sun_eci":[-1,0,0],"solar_constant_w_m2":1000},
+ "profiles":{
+  "T4-I":{"case_ids":["A","Half","B"],"N":100,"attitude":"fixed","eclipse":"off","eps_model":"ideal_sink","conductance_w_k":0},
+  "T4-E":{"case_ids":["A","Half","B"],"N":100,"attitude":"fixed","eclipse":"off","eps_model":"ssos_eps","initial_soc":0.9,"demand_w":6251,"conductance_w_k":0},
+  "T6":{"case_ids":["A","B"],"N":58286,"attitude":"dynamic","eclipse":"cylindrical","eps_model":"ssos_eps","initial_soc":0.8,"demand_w":100,"conductance_w_k":10,"bath_k":293.15,"torque_body_nm_at_k0":[1,0,0],"torque_body_nm_after_k0":[0,0,0]}
+ }
+}
