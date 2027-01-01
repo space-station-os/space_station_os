@@ -2,6 +2,7 @@
 from argparse import Namespace
 import json
 import os
+import signal
 from pathlib import Path
 import tempfile
 import unittest
@@ -85,6 +86,35 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             svc.run(self.args, KERNEL)
         self.assertEqual(read(self.args.out / "right/summary.json")["execution_status"], "COMPLETED")
+
+    def test_interrupt_at_frame_commit(self):
+        self.args.profile = "T4-E"
+        original = Path.open
+
+        def intercept(path, *args, **kwargs):
+            stream = original(path, *args, **kwargs)
+            if path.name == "frames.jsonl":
+                write = stream.write
+
+                def interrupt_after_write(data):
+                    size = write(data)
+                    os.kill(os.getpid(), signal.SIGINT)
+                    return size
+
+                stream.write = interrupt_after_write
+            return stream
+
+        with patch.object(Path, "open", intercept), self.assertRaises(KeyboardInterrupt):
+            svc.run(self.args, KERNEL)
+        folder = self.args.out / "left"
+        row = read(folder / "frames.jsonl")
+        summary = read(folder / "summary.json")
+        self.assertEqual(summary["execution_status"], "CANCELLED")
+        self.assertEqual(summary["last_committed_k"], row["k"])
+        self.assertEqual(summary["final_state"], row["state"])
+        self.assertEqual(summary["viability"], "FAIL")
+        self.assertEqual(summary["items"][0]["first_k"], 0)
+        self.assertFalse(read(self.args.out / "comparison.json")["comparable"])
 
     def test_cancel(self):
         with patch.object(svc, "record", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):

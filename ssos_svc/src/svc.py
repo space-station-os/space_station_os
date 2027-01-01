@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import platform
 import shutil
+import signal
 import subprocess
 import sys
 import uuid
@@ -126,16 +127,23 @@ def simulate(folder, kernel, case, mission, manifest, result):
             write(folder / "mass.json", mass)
             for k, line in enumerate(child.stdout):
                 row = json.loads(line, object_pairs_hook=_unique)
-                frames.write(record(row, manifest, k, n))
-                result["last_committed_k"] = k
-                result["final_state"] = row["state"]
-                i = row["interval"]
-                if i is not None:
-                    for key in RESIDUALS:
-                        result["absolute_sum"][key] += abs(i[key])
-                    if i["unserved_w"] > 1e-6 and not result["items"]:
-                        result["items"].append(dict(id="mandatory_service", verdict="FAIL",
-                                first_k=k, measured_w=i["unserved_w"], upper_limit_w=1e-6))
+                encoded = record(row, manifest, k, n)
+                # The single-threaded POSIX CLI must commit each frame and its
+                # verdict together before delivering a pending Ctrl-C.
+                mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+                try:
+                    frames.write(encoded)
+                    result["last_committed_k"] = k
+                    result["final_state"] = row["state"]
+                    i = row["interval"]
+                    if i is not None:
+                        for key in RESIDUALS:
+                            result["absolute_sum"][key] += abs(i[key])
+                        if i["unserved_w"] > 1e-6 and not result["items"]:
+                            result["items"].append(dict(id="mandatory_service", verdict="FAIL",
+                                    first_k=k, measured_w=i["unserved_w"], upper_limit_w=1e-6))
+                finally:
+                    signal.pthread_sigmask(signal.SIG_SETMASK, mask)
             if any(x > 1e-3 for x in result["absolute_sum"].values()):
                 raise ValueError("Cumulative absolute energy residual exceeds 1e-3 J")
             if child.wait() or result["last_committed_k"] != n:
