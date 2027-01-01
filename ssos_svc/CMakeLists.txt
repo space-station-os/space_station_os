@@ -36,11 +36,24 @@ set(svc_dir lib/${PROJECT_NAME})
 install(TARGETS svc_kernel DESTINATION ${svc_dir})
 install(PROGRAMS src/svc.py DESTINATION ${svc_dir} RENAME svc)
 install(FILES src/stations.py DESTINATION ${svc_dir})
-install(FILES src/replay.html DESTINATION share/${PROJECT_NAME})
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(viewer "${CMAKE_CURRENT_BINARY_DIR}/replay.html")
+add_custom_command(OUTPUT "${viewer}"
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/pack_replay.py" "${viewer}"
+  DEPENDS tools/pack_replay.py src/replay.html src/view/a.js src/view/b.js
+          src/view/c.js src/view/scene.js src/view/trend.js src/view/app.js
+  VERBATIM)
+add_custom_target(svc_viewer ALL DEPENDS "${viewer}")
+install(FILES "${viewer}" DESTINATION share/${PROJECT_NAME})
 install(DIRECTORY fixtures DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
-  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  find_program(SVC_NODE node)
+  if(SVC_NODE)
+    foreach(view a b c scene trend)
+      add_test(NAME svc_view_${view} COMMAND "${SVC_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/view_${view}.js")
+    endforeach()
+  endif()
   foreach(model dynamics energy)
     add_executable(test_svc_${model} tests/test_${model}.cpp)
     target_link_libraries(test_svc_${model} PRIVATE svc_models)

@@ -1,184 +1,104 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SSOS · Station comparison</title>
+<title>Station Viability Check · SSOS</title>
 <style>
-body{background:#091321;color:#e1edf8;font:16px system-ui;max-width:1100px;margin:3vh auto;padding:0 16px}
-h1{font-size:24px}h2{font-size:18px;margin:0}p{color:#adbed5;font-size:14px}
-section,nav{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:14px 0}
-article{background:#112239;border:1px solid #233a54;flex:1;min-width:min(290px,90%);padding:14px;border-radius:10px}
-canvas{width:100%;display:block}pre,output{font:14px/1.6 monospace;margin:0;white-space:pre-wrap}
-button,select,input::file-selector-button{background:#203c58;color:white;padding:7px 10px;border:0;border-radius:6px}
-input{accent-color:#58d9c3}#seek{width:100%}#status{color:#58d9c3}
+*{box-sizing:border-box}
+:root{color-scheme:dark;--a:#55d9c2;--b:#ffb865;--muted:#a4b6ca;--border:#283e53;--panel:#0e1e30;--mono:ui-monospace,Consolas,monospace}
+body{margin:0;background:#07121f;color:#eff6ff;font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.wrap{max-width:1500px;margin:auto;padding:14px 2.3vw 26px}
+header,nav,.row,.bar,.legend,.brand,.tools,.chartbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row,.bar,.chartbar{justify-content:space-between}
+.brand{gap:10px}h1{font-size:19px;letter-spacing:-.5px;margin:0}h2{font-size:15px;margin:0}
+b{font-weight:600}small,.muted,label{font-size:12px;color:var(--muted)}
+.kicker{font:11px var(--mono);text-transform:uppercase;color:var(--muted);letter-spacing:1.2px}
+button,select,.button{border:1px solid #304963;background:#13273b;color:#eef6ff;padding:7px 11px;font:500 13px system-ui;cursor:pointer;border-radius:6px}
+button:hover,.button:hover,select:hover{border-color:var(--a)}input{accent-color:var(--a);cursor:pointer}
+nav{margin:14px 0 11px;border-bottom:1px solid var(--border);gap:4px}
+nav button{border:0;border-radius:0;border-bottom:2px solid transparent;padding:10px 16px;background:none;color:var(--muted)}
+nav button[aria-pressed=true]{color:var(--a);border-color:var(--a);background:#102c38}
+#status{font-size:12px;color:var(--muted)}#status[role=alert]{color:#ff9999}
+.tools{gap:8px}.bar{margin:0 0 10px}.bar label{display:flex;align-items:center;gap:5px}
+#clock{font:600 16px var(--mono);min-width:104px;text-align:center}
+#play{background:var(--a);color:#06232a;font-weight:700;min-width:80px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+article,.chart,.summary{border:1px solid var(--border);background:var(--panel);border-radius:10px;overflow:hidden}
+article{--side:var(--a)}article+article{--side:var(--b)}
+article .row{padding:11px 16px;background:#122337}
+article h2{color:var(--side)}article .flag{color:#cfdeec;font:12px var(--mono)}
+canvas{display:block;width:100%}
+.scene{aspect-ratio:600/340;touch-action:none;cursor:grab}.scene:active{cursor:grabbing}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);padding:11px 0;border-top:1px solid var(--border)}
+.stats div{padding:0 12px;min-width:0;overflow-wrap:anywhere}.stats div+div{border-left:1px solid var(--border)}
+.stats b{display:block;font:600 clamp(11px,1.05vw,15px) var(--mono);margin-top:4px}
+#legend{margin:9px 0;color:var(--muted);font-size:12px}
+.chart,.summary{padding:12px 16px;margin-top:10px}
+#trend{height:128px;cursor:crosshair;touch-action:none}
+#seek{display:block;width:100%;margin:1px 0 4px}
+#av{color:var(--a)}#bv{color:var(--b)}.legend{font:12px var(--mono)}
+.key{display:inline-block;width:10px;height:10px;margin-right:5px;background:#334b66}
+#change{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));margin-top:10px;gap:9px}
+#change b{display:block;font:600 17px var(--mono);margin-top:4px}
+#interpret{margin:12px 0 0;border-top:1px solid var(--border);padding-top:10px;color:#c6d8ea}
+details{margin-top:10px;color:var(--muted);overflow:auto}summary{cursor:pointer}
+table{width:100%;text-align:right;border-collapse:collapse;font:13px var(--mono)}
+td,th{padding:6px;border-bottom:1px solid var(--border)}td:first-child,th:first-child{text-align:left}
+th:nth-child(2){color:var(--a)}th:nth-child(3){color:var(--b)}
+footer{padding-top:12px;color:var(--muted);font-size:12px}
+#empty{margin:12vh auto;text-align:center;max-width:520px;padding:30px}
+[hidden]{display:none!important}
+@media(max-width:850px){.grid{grid-template-columns:1fr}.stats b{font-size:13px}nav button{padding:8px}.chart,.summary{padding:10px}.bar{gap:8px}}
 </style>
-<h1>SSOS · Station comparison</h1>
-<label>Open local run folder <input type="file" webkitdirectory multiple id="folder"></label>
-<p id="status" role="status">Select the output folder containing comparison.json. Files stay on this device.</p>
-<main hidden>
-<nav>
-<button id="play">Play</button>
-<label>Speed <select id="speed"><option>1</option><option>5</option><option>50</option><option>500</option></select> ×</label>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="brand">
+<svg width="42" height="42" viewBox="-24 -24 48 48" aria-hidden="true">
+<ellipse rx="23" ry="9" transform="rotate(-35)" stroke="#55d9c2" fill="none" stroke-width="1.6"/>
+<path d="M0-12 11-6 0 0-11-6Z" fill="#baf6ed"/><path d="M0 0 11-6V6L0 12Z" fill="#299f96"/><path d="M0 0-11-6V6L0 12Z" fill="#55d9c2"/>
+</svg>
+<div><div class="kicker">Space Station OS &nbsp; / &nbsp; Spiral 1</div><h1>Station Viability Check</h1></div>
+</div>
+<div class="tools"><span id="status" role="status">Offline replay</span>
+<select id="profiles" aria-label="Reference run" hidden></select>
+<label class="button">Open run folder<input type="file" webkitdirectory multiple id="folder" hidden></label></div>
+</header>
+<div id="empty"><h2>Compare station configurations</h2>
+<p class="muted">Select the local SVC output folder containing comparison.json and the left and right records. Files stay on this device.</p></div>
+<main id="main" hidden>
+<nav id="modes" aria-label="Analysis view"></nav>
+<div class="bar">
+<div class="tools"><button id="play">Play</button><select id="speed" aria-label="Playback speed">
+<option value="1">1×</option><option value="5">5×</option><option value="50" selected>50×</option><option value="500">500×</option></select>
+<output id="clock"></output><button id="start">Reset time</button></div>
+<div class="tools"><label>Camera <select id="camera"><option value="eci">Inertial</option><option value="body">Body</option><option value="lvlh">LVLH</option><option value="free">Free</option></select></label>
 <label>Highlight <select id="part"><option>moving</option><option>center</option><option>right</option></select></label>
-<label>View <input id="view" aria-label="Camera azimuth" type="range" min="-180" max="180" value="-135"></label>
-<output id="clock"></output>
-</nav>
-<input type="range" id="seek" aria-label="Simulation step" min="0" value="0">
-<section>
-<article><h2></h2><canvas width="600" height="440"></canvas><pre></pre></article>
-<article><h2></h2><canvas width="600" height="440"></canvas><pre></pre></article>
-</section>
-<p>Common inertial view centered on the fixed module. Mint outline marks the selection.
-Gold marks center.-X by mean irradiance, with no spatial shadow detail. Arrow points toward the Sun.
-Only the receiver has thermal and electrical data. Dashes indicate unavailable values.</p>
+<button id="home">Reset view</button></div>
+</div>
+<div class="grid">
+<article><div class="row"><h2></h2><span class="flag"></span></div><canvas class="scene"></canvas><div class="stats"></div></article>
+<article><div class="row"><h2></h2><span class="flag"></span></div><canvas class="scene"></canvas><div class="stats"></div></article>
+</div>
+<div id="legend"></div>
+<div class="chart">
+<div class="chartbar"><div class="tools"><b>Timeline</b><select id="metric" aria-label="Chart variable"></select></div>
+<div class="legend"><span id="av"></span><span id="bv"></span><span><i class="key"></i>Eclipse</span><span style="color:#ff8787">■ Load shed</span></div></div>
+<canvas id="trend"></canvas>
+<input id="seek" type="range" min="0" step="1" value="0" aria-label="Simulation step">
+<div class="row"><small>0 s · drag the plot to inspect a step</small><small id="end"></small></div>
+</div>
+<div class="summary"><div class="row"><h2 id="delta"></h2><small>Whole run · final values and integrated energy</small></div>
+<div id="change"></div><p id="interpret"></p><details><summary>Mass, inertia and energy details</summary><table id="breakdown"></table></details></div>
+<footer>G2.1 · Synthetic three-cube reference. Rigid open-loop motion. A single thermal node covers center.-X. No Hono operating limits or viability claim.</footer>
 </main>
-<script>
-"use strict";
-const $ = id => document.getElementById(id);
-const main = document.querySelector("main"), cards = [...document.querySelectorAll("article")];
-const seek = $("seek"), play = $("play"), statusLine = $("status");
-let runs = [], timer = null, position = 0, last = 0;
-
-function draw(canvas, parts, row) {
-  const ctx = canvas.getContext("2d"), interval = row.interval;
-  ctx.clearRect(0, 0, 600, 440);
-  const [x,y,z,w] = row.state.q_eci_from_body_xyzw;
-  const angle = Number($("view").value)*Math.PI/180, ca = Math.cos(angle), sa = Math.sin(angle);
-  function project([a,b,c]) {
-    // Active body-to-ECI rotation followed by a shared orthographic camera.
-    const u = 2*(y*c-z*b), v = 2*(z*a-x*c), t = 2*(x*b-y*a);
-    const X = a+w*u+y*t-z*v, Y = b+w*v+z*u-x*t, Z = c+w*t+x*v-y*u;
-    const horizontal = ca*X+sa*Y;
-    return [ca*Y-sa*X, .6*horizontal-.8*Z, .8*horizontal+.6*Z];
-  }
-  ctx.lineJoin = "round";
-  // The validated G0 boxes have identity local rotations and unit edges.
-  for (const p of [...parts].sort((a,b) => project(a.center_body_m)[2]-project(b.center_body_m)[2])) {
-    for (const face of p.faces) {
-      const n = face.normal_local, depth = project(n)[2];
-      if (depth <= 0) continue;
-      const axis = n.findIndex(Math.abs);
-      ctx.beginPath();
-      for (const [i,j] of [[-1,-1],[1,-1],[1,1],[-1,1]]) {
-        const point = p.center_body_m.map((c,k) => c + face.center_local_m[k]);
-        point[(axis+1)%3] += i/2;
-        point[(axis+2)%3] += j/2;
-        const [a,b] = project(point);
-        ctx.lineTo(300+52*a,220+52*b);
-      }
-      ctx.closePath();
-      ctx.fillStyle = face.face_id === "center.-X" && interval
-        ? `hsl(42 90% ${16+48*interval.irradiance_w_m2/1000}%)`
-        : `hsl(212 42% ${25+35*depth}%)`;
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = p.component_id === $("part").value ? "#58d9c3" : "#091321";
-      ctx.stroke();
-    }
-  }
-  if (!interval) return;
-  const [a,b] = project(interval.sun_body);
-  ctx.save();
-  ctx.translate(65,65);
-  ctx.fillStyle = "#ffcf66";
-  ctx.font = "18px system-ui";
-  ctx.fillText("Sun",48,6);
-  ctx.rotate(Math.atan2(b,a));
-  ctx.fill(new Path2D("M-30 -2 H18 V-9 L35 0 L18 9 V2 H-30 Z"));
-  ctx.restore();
-}
-
-function pause() {
-  cancelAnimationFrame(timer);
-  timer = null;
-  play.textContent = "Play";
-}
-function fail(error) {
-  pause();
-  main.hidden = true;
-  runs = [];
-  statusLine.textContent = "Cannot replay · " + error.message;
-}
-function render() {
-  const k = Number(seek.value);
-  $("clock").textContent = (k/10).toFixed(1) + " s   ·   step " + k;
-  const f = (v,n=2) => Number.isFinite(v) ? v.toFixed(n) : "—";
-  try {
-    runs.forEach(({lines,meta,parts}, index) => {
-      const row = JSON.parse(lines[k]), s = row.state, i = row.interval, card = cards[index];
-      if (row.k !== k || row.time_ns !== k*1e8 || row.run_id !== meta.run_id ||
-          row.case_id !== meta.case_id || row.profile_id !== meta.profile_id ||
-          row.quality !== "VALID" || (k === +seek.max ? i !== null : i?.face_id !== "center.-X"))
-        throw Error("Inconsistent or invalid frame at step " + k);
-      draw(card.querySelector("canvas"), parts, row);
-      card.querySelector("pre").textContent = [
-        "Body rate   " + s.omega_body_rad_s.map(v => f(v,5)).join("  ") + " rad/s",
-        "Panel       " + f(s.temperature_k,5) + " K",
-        "SOC         " + (s.soc == null ? "—" : f(100*s.soc,4) + " %"),
-        "Unserved    " + f(s.unserved_energy_j) + " J",
-        ...(i ? [
-          "Earth       " + (i.earth_eclipse ? "Eclipse" : "Clear"),
-          "Visibility  " + f(100*i.visible_fraction) + " %",
-          "Irradiance  " + f(i.irradiance_w_m2) + " W/m²",
-          "PV output   " + f(i.pv_extracted_w) + " W",
-          "Unserved    " + f(i.unserved_w) + " W"
-        ] : ["Final state · no interval values"])
-      ].join("\n");
-    });
-  } catch (error) { fail(error); }
-}
-function tick(now) {
-  position += (now-last)*Number($("speed").value)/100;
-  last = now;
-  seek.value = Math.floor(position);
-  render();
-  if (position >= +seek.max || !runs.length) pause();
-  else timer = requestAnimationFrame(tick);
-}
-play.onclick = () => {
-  if (timer !== null) return pause();
-  position = seek.value === seek.max ? 0 : +seek.value;
-  last = performance.now();
-  play.textContent = "Pause";
-  timer = requestAnimationFrame(tick);
-};
-seek.oninput = () => { pause(); render(); };
-$("view").oninput = $("part").onchange = render;
-
-$("folder").onchange = async event => {
-  pause();
-  main.hidden = true;
-  runs = [];
-  const input = event.target;
-  input.disabled = true;
-  statusLine.textContent = "Reading local records…";
-  const files = new Map([...input.files].map(file => [file.webkitRelativePath.split("/").slice(1).join("/"),file]));
-  const read = path => {
-    if (!files.has(path)) throw Error("Missing " + path);
-    return files.get(path).text();
-  };
-  try {
-    const pair = JSON.parse(await read("cases.json")), comparison = JSON.parse(await read("comparison.json"));
-    if (comparison.execution_status !== "COMPLETED" || !comparison.comparable) throw Error("Incomplete comparison");
-    for (const [index,side] of ["left","right"].entries()) {
-      const meta = JSON.parse(await read(side+"/manifest.json"));
-      const summary = JSON.parse(await read(side+"/summary.json"));
-      if (summary.execution_status !== "COMPLETED") throw Error("Incomplete " + side);
-      const lines = (await read(side+"/frames.jsonl")).trimEnd().split("\n");
-      if (meta.run_id !== comparison.runs[side].run_id || meta.case_id !== pair[index].case_id || meta.case_id !== comparison.case_ids[index] ||
-          meta.profile_id !== comparison.profile_id || meta.time.step_ns !== 1e8 ||
-          lines.length !== meta.settings.N+1 || (index && lines.length !== runs[0].lines.length))
-        throw Error("Inconsistent " + side + " run");
-      cards[index].querySelector("h2").textContent = side.toUpperCase()+"  /  "+meta.case_id+" · "+summary.viability;
-      runs.push({lines,meta,parts:pair[index].components});
-    }
-    seek.max = runs[0].lines.length-1;
-    seek.value = 0;
-    statusLine.textContent = comparison.profile_id+" · Synthetic reference · Hono "+comparison.hono_viability;
-    main.hidden = false;
-    render();
-  } catch (error) { fail(error); }
-  finally { input.disabled = false; input.value = ""; }
-};
-</script>
-</html>
+</div>
+<script src="view/a.js"></script>
+<script src="view/b.js"></script>
+<script src="view/c.js"></script>
+<script src="view/scene.js"></script>
+<script src="view/trend.js"></script>
+<script src="view/app.js"></script>
+</body></html>

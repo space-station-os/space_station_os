@@ -72,5 +72,45 @@ effects. All heat from downstream loads is outside the receiver boundary.
 The standalone models exclude J2, drag, closed-loop control, actuator
 limits, moving surfaces, coolant feedback and detailed radiation. The
 receiver color indicates face-average irradiance. There is no inferred
-sub-face distribution. These cases do not qualify long-term operation or
+sub-face temperature distribution. These cases do not qualify long-term operation or
 replace ROS integration and regression tests.
+
+## G2.1 comparison views
+
+The source viewer loads the local scripts under `src/view`. CMake bundles them
+into one offline `share/ssos_svc/replay.html` at build time. Open the viewer
+and select the entire result directory. The physics runner is unchanged.
+The repository does not include recorded runs.
+
+- **Configuration** shows the moving module, the previous location in the
+  right pane and the body-frame displacement. The line is a design change.
+- **Mass properties** compares centers of mass, principal axes and rings
+  with radii of gyration. Equal principal moments have nonunique axes.
+- **GNC** shows angular rate, angular momentum and the initial torque and
+  acceleration directions. The dashed inertial trail tracks the right cube.
+- **Illumination** reconstructs the shadow polygon on the receiver using
+  G0 unit-box geometry and validates its area against each front-facing
+  visibility record. The rays are illustrative. Eclipse is independent of
+  structural visibility. The Sun arrow points toward the Sun.
+- **Thermal** uses one 293.15–353.15 K scale and uniform panel temperature.
+- **EPS** shows demand, service, battery direction and shedding. Widths
+  share a 0–200 W scale. T4-E is an intentional overload.
+
+Both panels use one camera and time index. LVLH axes are along-track,
+negative orbit normal and nadir. Drag to orbit, Shift-drag to pan and
+scroll to zoom. Click the plot to seek. The summary uses full-run PV
+energy and terminal values. Expand it for mass, inertia and energy details.
+Temperature limits and Hono viability remain undefined for these cases.
+
+To create a portable HTML file, supply one or more completed local runs.
+The first one opens by default. Only package data you are authorized to share.
+The exported file contains geometry, manifests, summaries and frame records.
+
+```sh
+python3 ssos_svc/tools/pack_replay.py comparison.html results-t6
+```
+
+Node.js 18+ enables the optional CTest viewer tests. With Playwright and
+Chromium installed, check the embedded T6 A,B comparison with
+`python3 ssos_svc/tools/check_replay.py comparison.html`. To test directory
+selection, pass the installed viewer path and `--folder results-t6`.
