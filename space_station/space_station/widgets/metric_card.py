@@ -57,6 +57,7 @@ class MetricCard(QFrame):
     # ---- live updates ----
     def set_value(self, value, unit=None):
         self.value.setText(str(value))
+        self.value.setStyleSheet("")
         if unit is not None:
             self.unit.setText(unit)
 
@@ -74,6 +75,11 @@ class MetricCard(QFrame):
         self.footer.style().unpolish(self.footer)
         self.footer.style().polish(self.footer)
 
+    def set_stale(self, text):
+        """Grey out the current value: it is the last one received, not live."""
+        self.value.setStyleSheet(f"color: {theme.color('txt3')};")
+        self.set_footer(text, "amber")
+
     def set_no_data(self):
-        self.value.setText("—")
+        self.set_value("—")
         self.set_footer("NO DATA", "muted")

@@ -23,6 +23,7 @@ _STATUS_COLOR = {
     "critical": "red",
     "finalized": "red",
     "offline": "txt3",
+    "no data": "txt3",
     "unconfigured": "txt3",
     "unknown": "txt3",
     "stale": "txt3",
