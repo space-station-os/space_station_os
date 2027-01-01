@@ -1,0 +1,340 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "baseline",
+    "time",
+    "receiver",
+    "orbit",
+    "initial",
+    "profiles"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "baseline": {
+      "type": "string",
+      "minLength": 1
+    },
+    "time": {
+      "type": "object",
+      "required": [
+        "epoch",
+        "step_ns",
+        "sample",
+        "state_count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "epoch": {
+          "const": "relative"
+        },
+        "step_ns": {
+          "const": 100000000
+        },
+        "sample": {
+          "const": "left"
+        },
+        "state_count": {
+          "const": "N+1"
+        }
+      }
+    },
+    "receiver": {
+      "type": "object",
+      "required": [
+        "face_id",
+        "node_id",
+        "load_id",
+        "area_m2",
+        "absorptivity",
+        "efficiency",
+        "heat_capacity_j_k",
+        "initial_temperature_k"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "face_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "node_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "load_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "area_m2": {
+          "type": "number"
+        },
+        "absorptivity": {
+          "type": "number"
+        },
+        "efficiency": {
+          "type": "number"
+        },
+        "heat_capacity_j_k": {
+          "type": "number"
+        },
+        "initial_temperature_k": {
+          "type": "number"
+        }
+      }
+    },
+    "orbit": {
+      "type": "object",
+      "required": [
+        "mu_m3_s2",
+        "earth_radius_m",
+        "r_eci_m",
+        "v_eci_m_s",
+        "j2",
+        "drag"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "mu_m3_s2": {
+          "type": "number"
+        },
+        "earth_radius_m": {
+          "type": "number"
+        },
+        "r_eci_m": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number"
+          }
+        },
+        "v_eci_m_s": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number"
+          }
+        },
+        "j2": {
+          "type": "boolean"
+        },
+        "drag": {
+          "type": "boolean"
+        }
+      }
+    },
+    "initial": {
+      "type": "object",
+      "required": [
+        "q_eci_from_body_xyzw",
+        "omega_body_rad_s",
+        "sun_eci",
+        "solar_constant_w_m2"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "q_eci_from_body_xyzw": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "number"
+          }
+        },
+        "omega_body_rad_s": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number"
+          }
+        },
+        "sun_eci": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number"
+          }
+        },
+        "solar_constant_w_m2": {
+          "type": "number"
+        }
+      }
+    },
+    "profiles": {
+      "type": "object",
+      "required": [
+        "T4-I",
+        "T4-E",
+        "T6"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "T4-I": {
+          "type": "object",
+          "required": [
+            "case_ids",
+            "N",
+            "attitude",
+            "eclipse",
+            "eps_model",
+            "conductance_w_k"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "case_ids": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "N": {
+              "type": "integer"
+            },
+            "attitude": {
+              "type": "string",
+              "minLength": 1
+            },
+            "eclipse": {
+              "type": "string",
+              "minLength": 1
+            },
+            "eps_model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "conductance_w_k": {
+              "type": "number"
+            }
+          }
+        },
+        "T4-E": {
+          "type": "object",
+          "required": [
+            "case_ids",
+            "N",
+            "attitude",
+            "eclipse",
+            "eps_model",
+            "initial_soc",
+            "demand_w",
+            "conductance_w_k"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "case_ids": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "N": {
+              "type": "integer"
+            },
+            "attitude": {
+              "type": "string",
+              "minLength": 1
+            },
+            "eclipse": {
+              "type": "string",
+              "minLength": 1
+            },
+            "eps_model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "initial_soc": {
+              "type": "number"
+            },
+            "demand_w": {
+              "type": "number"
+            },
+            "conductance_w_k": {
+              "type": "number"
+            }
+          }
+        },
+        "T6": {
+          "type": "object",
+          "required": [
+            "case_ids",
+            "N",
+            "attitude",
+            "eclipse",
+            "eps_model",
+            "initial_soc",
+            "demand_w",
+            "conductance_w_k",
+            "bath_k",
+            "torque_body_nm_at_k0",
+            "torque_body_nm_after_k0"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "case_ids": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "N": {
+              "type": "integer"
+            },
+            "attitude": {
+              "type": "string",
+              "minLength": 1
+            },
+            "eclipse": {
+              "type": "string",
+              "minLength": 1
+            },
+            "eps_model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "initial_soc": {
+              "type": "number"
+            },
+            "demand_w": {
+              "type": "number"
+            },
+            "conductance_w_k": {
+              "type": "number"
+            },
+            "bath_k": {
+              "type": "number"
+            },
+            "torque_body_nm_at_k0": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            },
+            "torque_body_nm_after_k0": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

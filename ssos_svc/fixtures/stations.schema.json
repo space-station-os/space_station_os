@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "units",
+    "body_frame",
+    "quaternion_convention",
+    "support_model",
+    "resource_model",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "units": {
+      "const": "SI"
+    },
+    "body_frame": {
+      "type": "object",
+      "required": [
+        "id",
+        "handedness",
+        "origin_component_id",
+        "axes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "handedness": {
+          "const": "right"
+        },
+        "origin_component_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "axes": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "quaternion_convention": {
+      "const": "xyzw active local-to-body"
+    },
+    "support_model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "resource_model": {
+      "type": "string",
+      "minLength": 1
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "case_id",
+          "configuration_version",
+          "components"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "configuration_version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "components": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "component_id",
+                "shape",
+                "center_body_m",
+                "q_body_from_local_xyzw",
+                "size_m",
+                "mass_kg",
+                "faces"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "component_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "shape": {
+                  "const": "uniform_box"
+                },
+                "center_body_m": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "q_body_from_local_xyzw": {
+                  "type": "array",
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "size_m": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "mass_kg": {
+                  "type": "number"
+                },
+                "faces": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "face_id",
+                      "center_local_m",
+                      "normal_local",
+                      "area_m2"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "face_id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "center_local_m": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {
+                          "type": "number"
+                        }
+                      },
+                      "normal_local": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {
+                          "type": "number"
+                        }
+                      },
+                      "area_m2": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

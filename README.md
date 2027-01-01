@@ -22,6 +22,7 @@ learning about space stations and their subsystems.
 | `ssos_core` | System manager: global state model, subsystem registration, fault aggregation |
 | `ssos_sim` | Simulation controller: world model, sim clock, scenario loading, fault injection |
 | `ssos_eclss` | High-fidelity ECLSS physics (ARS / WRS / OGS, crew, closed loop) |
+| [`ssos_svc`](ssos_svc/README.md) | Optional Station Viability Check. Compare two synthetic layouts in a synchronized 3D replay |
 | `space_station` | Mission-control GUI and the top-level launch files |
 
 ### Legacy Systems

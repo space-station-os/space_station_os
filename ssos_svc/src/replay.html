@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Station Viability Check · SSOS</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--a:#55d9c2;--b:#ffb865;--muted:#a4b6ca;--border:#283e53;--panel:#0e1e30;--mono:ui-monospace,Consolas,monospace}
+body{margin:0;background:#07121f;color:#eff6ff;font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.wrap{max-width:1500px;margin:auto;padding:14px 2.3vw 26px}
+header,nav,.row,.bar,.legend,.brand,.tools,.chartbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row,.bar,.chartbar{justify-content:space-between}
+.brand{gap:10px}h1{font-size:19px;letter-spacing:-.5px;margin:0}h2{font-size:15px;margin:0}
+b{font-weight:600}small,.muted,label{font-size:12px;color:var(--muted)}
+.kicker{font:11px var(--mono);text-transform:uppercase;color:var(--muted);letter-spacing:1.2px}
+button,select,.button{border:1px solid #304963;background:#13273b;color:#eef6ff;padding:7px 11px;font:500 13px system-ui;cursor:pointer;border-radius:6px}
+button:hover,.button:hover,select:hover{border-color:var(--a)}input{accent-color:var(--a);cursor:pointer}
+nav{margin:14px 0 11px;border-bottom:1px solid var(--border);gap:4px}
+nav button{border:0;border-radius:0;border-bottom:2px solid transparent;padding:10px 16px;background:none;color:var(--muted)}
+nav button[aria-pressed=true]{color:var(--a);border-color:var(--a);background:#102c38}
+#status{font-size:12px;color:var(--muted)}#status[role=alert]{color:#ff9999}
+.tools{gap:8px}.bar{margin:0 0 10px}.bar label{display:flex;align-items:center;gap:5px}
+#clock{font:600 16px var(--mono);min-width:104px;text-align:center}
+#play{background:var(--a);color:#06232a;font-weight:700;min-width:80px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+article,.chart,.summary{border:1px solid var(--border);background:var(--panel);border-radius:10px;overflow:hidden}
+article{--side:var(--a)}article+article{--side:var(--b)}
+article .row{padding:11px 16px;background:#122337}
+article h2{color:var(--side)}article .flag{color:#cfdeec;font:12px var(--mono)}
+canvas{display:block;width:100%}
+.scene{aspect-ratio:600/340;touch-action:none;cursor:grab}.scene:active{cursor:grabbing}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);padding:11px 0;border-top:1px solid var(--border)}
+.stats div{padding:0 12px;min-width:0;overflow-wrap:anywhere}.stats div+div{border-left:1px solid var(--border)}
+.stats b{display:block;font:600 clamp(11px,1.05vw,15px) var(--mono);margin-top:4px}
+#legend{margin:9px 0;color:var(--muted);font-size:12px}
+.chart,.summary{padding:12px 16px;margin-top:10px}
+#trend{height:128px;cursor:crosshair;touch-action:none}
+#seek{display:block;width:100%;margin:1px 0 4px}
+#av{color:var(--a)}#bv{color:var(--b)}.legend{font:12px var(--mono)}
+.key{display:inline-block;width:10px;height:10px;margin-right:5px;background:#334b66}
+#change{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));margin-top:10px;gap:9px}
+#change b{display:block;font:600 17px var(--mono);margin-top:4px}
+#interpret{margin:12px 0 0;border-top:1px solid var(--border);padding-top:10px;color:#c6d8ea}
+details{margin-top:10px;color:var(--muted);overflow:auto}summary{cursor:pointer}
+table{width:100%;text-align:right;border-collapse:collapse;font:13px var(--mono)}
+td,th{padding:6px;border-bottom:1px solid var(--border)}td:first-child,th:first-child{text-align:left}
+th:nth-child(2){color:var(--a)}th:nth-child(3){color:var(--b)}
+footer{padding-top:12px;color:var(--muted);font-size:12px}
+#empty{margin:12vh auto;text-align:center;max-width:520px;padding:30px}
+[hidden]{display:none!important}
+@media(max-width:850px){.grid{grid-template-columns:1fr}.stats b{font-size:13px}nav button{padding:8px}.chart,.summary{padding:10px}.bar{gap:8px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="brand">
+<svg width="42" height="42" viewBox="-24 -24 48 48" aria-hidden="true">
+<ellipse rx="23" ry="9" transform="rotate(-35)" stroke="#55d9c2" fill="none" stroke-width="1.6"/>
+<path d="M0-12 11-6 0 0-11-6Z" fill="#baf6ed"/><path d="M0 0 11-6V6L0 12Z" fill="#299f96"/><path d="M0 0-11-6V6L0 12Z" fill="#55d9c2"/>
+</svg>
+<div><div class="kicker">Space Station OS &nbsp; / &nbsp; Spiral 1</div><h1>Station Viability Check</h1></div>
+</div>
+<div class="tools"><span id="status" role="status">Offline replay</span>
+<select id="profiles" aria-label="Reference run" hidden></select>
+<label class="button">Open run folder<input type="file" webkitdirectory multiple id="folder" hidden></label></div>
+</header>
+<div id="empty"><h2>Compare station configurations</h2>
+<p class="muted">Select the local SVC output folder containing comparison.json and the left and right records. Files stay on this device.</p></div>
+<main id="main" hidden>
+<nav id="modes" aria-label="Analysis view"></nav>
+<div class="bar">
+<div class="tools"><button id="play">Play</button><select id="speed" aria-label="Playback speed">
+<option value="1">1×</option><option value="5">5×</option><option value="50" selected>50×</option><option value="500">500×</option></select>
+<output id="clock"></output><button id="start">Reset time</button></div>
+<div class="tools"><label>Camera <select id="camera"><option value="eci">Inertial</option><option value="body">Body</option><option value="lvlh">LVLH</option><option value="free">Free</option></select></label>
+<label>Highlight <select id="part"><option>moving</option><option>center</option><option>right</option></select></label>
+<button id="home">Reset view</button></div>
+</div>
+<div class="grid">
+<article><div class="row"><h2></h2><span class="flag"></span></div><canvas class="scene"></canvas><div class="stats"></div></article>
+<article><div class="row"><h2></h2><span class="flag"></span></div><canvas class="scene"></canvas><div class="stats"></div></article>
+</div>
+<div id="legend"></div>
+<div class="chart">
+<div class="chartbar"><div class="tools"><b>Timeline</b><select id="metric" aria-label="Chart variable"></select></div>
+<div class="legend"><span id="av"></span><span id="bv"></span><span><i class="key"></i>Eclipse</span><span style="color:#ff8787">■ Load shed</span></div></div>
+<canvas id="trend"></canvas>
+<input id="seek" type="range" min="0" step="1" value="0" aria-label="Simulation step">
+<div class="row"><small>0 s · drag the plot to inspect a step</small><small id="end"></small></div>
+</div>
+<div class="summary"><div class="row"><h2 id="delta"></h2><small>Whole run · final values and integrated energy</small></div>
+<div id="change"></div><p id="interpret"></p><details><summary>Mass, inertia and energy details</summary><table id="breakdown"></table></details></div>
+<footer>G2.1 · Synthetic three-cube reference. Rigid open-loop motion. A single thermal node covers center.-X. No Hono operating limits or viability claim.</footer>
+</main>
+</div>
+<script src="view/a.js"></script>
+<script src="view/b.js"></script>
+<script src="view/c.js"></script>
+<script src="view/scene.js"></script>
+<script src="view/trend.js"></script>
+<script src="view/app.js"></script>
+</body></html>
