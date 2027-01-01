@@ -4,6 +4,29 @@ This optional package runs matched pairs of **synthetic reference configurations
 Three rigid unit cubes share one receiver (`center.-X`). Only the position of
 `moving` changes. No station launch or default SSOS configuration is modified.
 
+## What changes when a module moves?
+
+Each cube has a mass of 1 kg and an edge length of 1 m. In A, the moving
+cube at (−3, 0, 0) m blocks the central receiver. In B, it moves to
+(0, 3, 0) m. Total mass stays at 3 kg, but the center of mass moves from
+the origin to (1, 1, 0) m. Both cases receive the same initial torque.
+
+Start with **T6**. In Configuration, locate the moved cube. In GNC, look
+for the cross-axis response in B. In Illumination, compare the receiver
+before and during Earth eclipse. Then switch to Thermal and EPS at the
+same time index. The end-of-run values should be approximately:
+
+| Quantity | A | B |
+|---|---:|---:|
+| Receiver PV energy | 0 Wh | 105.93 Wh |
+| Final receiver temperature | 293.15 K | 307.71 K |
+| Final battery state of charge | 78.34% | 79.03% |
+
+Both batteries start at 80%. B harvests more energy and ends with a warmer
+receiver. Both batteries lose charge during this orbit. These results support
+a layout comparison only. Sustained operation and control authority remain
+unassessed.
+
 ## Build and test
 
 From the repository root, with CMake 3.20+, a C++17 compiler and Python 3.10+:
@@ -16,13 +39,32 @@ cmake --install build/svc --prefix "$PWD/install/svc"
 ```
 
 The standalone build compiles the existing sibling `ssos_eps` physics sources.
-With a sourced ROS 2 workspace the default ament build uses the installed
-`ssos_eps` export. Run `colcon build --packages-up-to ssos_svc`, source the
-workspace, then use `colcon test --packages-select ssos_svc` and
-`colcon test-result --verbose`. Use `ros2 run ssos_svc svc` in place of
-the executable below for this build.
+The runner uses POSIX signal masking on Linux. Node.js 18+ is optional for
+the five JavaScript tests.
 
-## Run a comparison
+### ROS 2 Jazzy alternative
+
+From the workspace containing this repository under `src/`, run:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon build --packages-up-to ssos_svc --cmake-args -DBUILD_TESTING=ON
+source install/setup.bash
+colcon test --packages-select ssos_svc --return-code-on-test-failure
+colcon test-result --verbose
+ctest --test-dir build/ssos_svc --output-on-failure --no-tests=error
+share="$(ros2 pkg prefix --share ssos_svc)"
+ros2 run ssos_svc svc run --stations "$share/fixtures/stations.json" \
+  --mission "$share/fixtures/mission.json" --profile T6 --cases A,B --out results-t6
+xdg-open "$share/replay.html"
+```
+
+Select the new `results-t6` folder in the viewer. The ament build uses the installed
+`ssos_eps` export. The explicit CTest command also reports plain CMake tests.
+
+## Run a standalone comparison
+
+From the repository root after the standalone build:
 
 ```sh
 install/svc/lib/ssos_svc/svc run \
@@ -46,7 +88,7 @@ The viewer reads both files into memory. Allow several hundred MB for T6.
 | T6 | A, B | 5828.6 s | One circular orbit, a 0.1 s body torque pulse, 100 W demand and a fixed thermal bath |
 
 Select exactly two cases. Reversing them reverses signed differences.
-A,A is a repeatability control. G1 accepts only the bundled versioned profiles
+A,A is a repeatability control. Spiral 1 accepts only the bundled versioned profiles
 and geometries. The runner pins the normalized mission to the constants in the
 models to prevent silent parameter overrides. The JSON schemas describe record
 structure. Additional semantic checks apply to the reference cases.
@@ -68,6 +110,10 @@ effects. All heat from downstream loads is outside the receiver boundary.
 - A zero exit code indicates a completed comparison. T4-E should complete
   with a synthetic mandatory-service FAIL. Interrupted or invalid comparisons
   return nonzero. No profile establishes Hono viability.
+- Ctrl+C during simulation returns 130. A committed service violation stays
+  `FAIL` even when execution is `CANCELLED`. Without sufficient evidence,
+  the verdict remains `UNASSESSED`. Inspect each side’s `summary.json` before
+  interpreting a partial run. Only completed pairs can be exported.
 
 The standalone models exclude J2, drag, closed-loop control, actuator
 limits, moving surfaces, coolant feedback and detailed radiation. The
@@ -75,11 +121,11 @@ receiver color indicates face-average irradiance. There is no inferred
 sub-face temperature distribution. These cases do not qualify long-term operation or
 replace ROS integration and regression tests.
 
-## G2.1 comparison views
+## Synchronized 3D comparison
 
 The source viewer loads the local scripts under `src/view`. CMake bundles them
 into one offline `share/ssos_svc/replay.html` at build time. Open the viewer
-and select the entire result directory. The physics runner is unchanged.
+and select the entire result directory. Playback reads saved records without rerunning the solver.
 The repository does not include recorded runs.
 
 - **Configuration** shows the moving module, the previous location in the
